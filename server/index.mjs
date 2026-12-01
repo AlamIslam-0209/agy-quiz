@@ -96,7 +96,7 @@ export function createQuizMcpServer({
   const store = createQuizStore(dataDir);
 
   const server = new McpServer(
-    { name: 'agy-quiz', version: '0.2.0' },
+    { name: 'agy-quiz', version: '0.2.1' },
     { capabilities: { resources: {}, tools: {} } }
   );
 

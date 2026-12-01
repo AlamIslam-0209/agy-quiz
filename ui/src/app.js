@@ -169,7 +169,7 @@ function applyHostContext(ctx) {
   }
 }
 
-const app = new App({ name: 'Antigravity Quiz Studio', version: '0.2.0' }, {});
+const app = new App({ name: 'Antigravity Quiz Studio', version: '0.2.1' }, {});
 
 app.ontoolinput = () => {
   if (!uiState.snapshot) {
@@ -791,9 +791,12 @@ function renderPlayView(surface) {
       )
     : null;
 
+  const useTwoColOptions = q.type === 'true_false'
+    || (q.options.length >= 4 && q.options.every((o) => String(o ?? '').length <= 54));
+
   const optionsEl = el(
     'div',
-    { className: 'options-stack' },
+    { className: useTwoColOptions ? 'options-stack grid-2' : 'options-stack' },
     optionOrder.map((origIdx, displayIdx) => renderOptionCard(q, displayIdx, origIdx, q.options[origIdx], activeAttempt))
   );
 
@@ -937,10 +940,62 @@ function renderResultsView(quiz, attempt, orderedQuestions, evaluation, surface)
   donutSvg.appendChild(fill);
 
   const wrongCount = evaluation.wrongQuestionIds.length;
+  const topicMasteryCard = evaluation.byTopic.length > 1
+    ? el(
+        'div',
+        { className: 'topic-bars' },
+        el('div', { className: 'mono-label' }, tr('topicMastery')),
+        evaluation.byTopic.map((tItem) => el(
+          'div',
+          { className: 'topic-row' },
+          el(
+            'div',
+            { className: 'topic-row-head' },
+            el('span', {}, tItem.topic),
+            el('span', { style: { color: 'var(--fg-2)' } }, `${tItem.correct}/${tItem.total} (${tItem.accuracyPct}%)`)
+          ),
+          el(
+            'div',
+            { className: 'topic-track' },
+            el('div', {
+              className: 'topic-fill',
+              style: {
+                width: `${Math.max(4, tItem.accuracyPct)}%`,
+                background: tItem.accuracyPct >= 75 ? 'var(--ok)' : (tItem.accuracyPct >= 50 ? 'var(--warn)' : 'var(--err)')
+              }
+            })
+          )
+        ))
+      )
+    : null;
+
+  const reviewGridCard = el(
+    'div',
+    { className: 'topic-bars' },
+    el('div', { className: 'mono-label' }, tr('clickReview')),
+    el(
+      'div',
+      { className: 'review-grid' },
+      orderedQuestions.map((q, idx) => {
+        const ans = attempt.answers?.[q.id];
+        const ok = hasAnswerValue(q, ans) && isAnswerCorrect(q, ans);
+        return el(
+          'button',
+          {
+            type: 'button',
+            className: `review-chip ${ok ? 'ok' : 'err'}`,
+            onClick: () => goToQuestion(idx)
+          },
+          ok ? svgIcon('check', 13) : svgIcon('x', 13),
+          `${idx + 1}. ${q.topic}`
+        );
+      })
+    )
+  );
 
   return el(
     'div',
-    { className: surface === 'inline' ? 'inline-shell' : 'stage-container' },
+    { className: surface === 'inline' ? 'inline-shell' : 'stage-wide' },
     surface === 'inline' && el(
       'div',
       { className: 'player-header' },
@@ -1015,55 +1070,9 @@ function renderResultsView(quiz, attempt, orderedQuestions, evaluation, surface)
         )
       )
     ),
-    evaluation.byTopic.length > 1 && el(
-      'div',
-      { className: 'topic-bars' },
-      el('div', { className: 'mono-label' }, tr('topicMastery')),
-      evaluation.byTopic.map((tItem) => el(
-        'div',
-        { className: 'topic-row' },
-        el(
-          'div',
-          { className: 'topic-row-head' },
-          el('span', {}, tItem.topic),
-          el('span', { style: { color: 'var(--fg-2)' } }, `${tItem.correct}/${tItem.total} (${tItem.accuracyPct}%)`)
-        ),
-        el(
-          'div',
-          { className: 'topic-track' },
-          el('div', {
-            className: 'topic-fill',
-            style: {
-              width: `${Math.max(4, tItem.accuracyPct)}%`,
-              background: tItem.accuracyPct >= 75 ? 'var(--ok)' : (tItem.accuracyPct >= 50 ? 'var(--warn)' : 'var(--err)')
-            }
-          })
-        )
-      ))
-    ),
-    el(
-      'div',
-      { className: 'topic-bars' },
-      el('div', { className: 'mono-label' }, tr('clickReview')),
-      el(
-        'div',
-        { className: 'review-grid' },
-        orderedQuestions.map((q, idx) => {
-          const ans = attempt.answers?.[q.id];
-          const ok = hasAnswerValue(q, ans) && isAnswerCorrect(q, ans);
-          return el(
-            'button',
-            {
-              type: 'button',
-              className: `review-chip ${ok ? 'ok' : 'err'}`,
-              onClick: () => goToQuestion(idx)
-            },
-            ok ? svgIcon('check', 13) : svgIcon('x', 13),
-            `${idx + 1}. ${q.topic}`
-          );
-        })
-      )
-    )
+    surface !== 'inline' && topicMasteryCard
+      ? el('div', { className: 'split-bento' }, topicMasteryCard, reviewGridCard)
+      : [topicMasteryCard, reviewGridCard]
   );
 }
 
@@ -1082,7 +1091,7 @@ function renderLibraryView() {
 
   return el(
     'div',
-    { className: 'stage-container' },
+    { className: 'stage-wide' },
     el(
       'div',
       { className: 'view-header' },
@@ -1222,9 +1231,52 @@ function renderLibraryView() {
 
 function renderStatsView() {
   const { stats } = uiState.snapshot;
+  const masteryCard = el(
+    'div',
+    { className: 'topic-bars' },
+    el('div', { className: 'mono-label' }, tr('weakestFirst')),
+    stats.topicMastery.length === 0
+      ? el('div', { className: 'footer-hint-text' }, tr('noStatsYet'))
+      : stats.topicMastery.map((tItem) => el(
+          'div',
+          { className: 'topic-row' },
+          el(
+            'div',
+            { className: 'topic-row-head' },
+            el('span', {}, `${tItem.subject} — ${tItem.topic}`),
+            el('span', { style: { color: 'var(--fg-2)' } }, `${tItem.correct}/${tItem.total} (${tItem.accuracyPct}%)`)
+          ),
+          el(
+            'div',
+            { className: 'topic-track' },
+            el('div', {
+              className: 'topic-fill',
+              style: {
+                width: `${Math.max(4, tItem.accuracyPct)}%`,
+                background: tItem.accuracyPct >= 75 ? 'var(--ok)' : (tItem.accuracyPct >= 50 ? 'var(--warn)' : 'var(--err)')
+              }
+            })
+          )
+        ))
+  );
+
+  const recentCard = stats.recentAttempts.length > 0
+    ? el(
+        'div',
+        { className: 'topic-bars' },
+        el('div', { className: 'mono-label' }, tr('recentRuns')),
+        stats.recentAttempts.map((att) => el(
+          'div',
+          { className: 'player-header' },
+          el('span', {}, `${att.quizTitle} (${att.mode})`),
+          el('span', { className: 'pill score' }, `${att.correct}/${att.total} (${att.accuracyPct}%)`)
+        ))
+      )
+    : null;
+
   return el(
     'div',
-    { className: 'stage-container' },
+    { className: 'stage-wide' },
     el('div', { className: 'view-title' }, tr('statsHeader')),
     el(
       'div',
@@ -1234,55 +1286,95 @@ function renderStatsView() {
       el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, `${stats.overallAccuracyPct}%`), el('div', { className: 'kpi-label' }, tr('kpiAccuracy'))),
       el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, `${stats.bestStreak}x`), el('div', { className: 'kpi-label' }, tr('kpiStreak')))
     ),
-    el(
-      'div',
-      { className: 'topic-bars' },
-      el('div', { className: 'mono-label' }, tr('weakestFirst')),
-      stats.topicMastery.length === 0
-        ? el('div', { className: 'footer-hint-text' }, tr('noStatsYet'))
-        : stats.topicMastery.map((tItem) => el(
-            'div',
-            { className: 'topic-row' },
-            el(
-              'div',
-              { className: 'topic-row-head' },
-              el('span', {}, `${tItem.subject} — ${tItem.topic}`),
-              el('span', { style: { color: 'var(--fg-2)' } }, `${tItem.correct}/${tItem.total} (${tItem.accuracyPct}%)`)
-            ),
-            el(
-              'div',
-              { className: 'topic-track' },
-              el('div', {
-                className: 'topic-fill',
-                style: {
-                  width: `${Math.max(4, tItem.accuracyPct)}%`,
-                  background: tItem.accuracyPct >= 75 ? 'var(--ok)' : (tItem.accuracyPct >= 50 ? 'var(--warn)' : 'var(--err)')
-                }
-              })
-            )
-          ))
-    ),
-    stats.recentAttempts.length > 0 && el(
-      'div',
-      { className: 'topic-bars' },
-      el('div', { className: 'mono-label' }, tr('recentRuns')),
-      stats.recentAttempts.map((att) => el(
+    recentCard ? el('div', { className: 'split-bento' }, masteryCard, recentCard) : masteryCard
+  );
+}
+
+function updateJsonPreviewBox(previewEl, rawText) {
+  if (!previewEl) return;
+  const trimmed = String(rawText ?? '').trim();
+  if (!trimmed) {
+    previewEl.replaceChildren(
+      el('div', { className: 'mono-label' }, tr('jsonPreviewTitle')),
+      el('div', { className: 'footer-hint-text' }, tr('jsonPreviewEmpty'))
+    );
+    return;
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    const questions = Array.isArray(parsed?.questions) ? parsed.questions : [];
+    const title = parsed?.title || tr('defaultSubject');
+    const subject = parsed?.subject || tr('defaultSubject');
+    previewEl.replaceChildren(
+      el('div', { className: 'mono-label' }, tr('jsonPreviewTitle')),
+      el(
         'div',
         { className: 'player-header' },
-        el('span', {}, `${att.quizTitle} (${att.mode})`),
-        el('span', { className: 'pill score' }, `${att.correct}/${att.total} (${att.accuracyPct}%)`)
-      ))
-    )
-  );
+        el('span', { className: 'pill topic' }, subject),
+        el('span', { className: 'pill score', style: { color: 'var(--ok)' } }, tr('jsonValidSummary', { count: questions.length }))
+      ),
+      el('div', { className: 'quiz-card-title' }, title),
+      el(
+        'div',
+        { className: 'preview-q-list' },
+        questions.slice(0, 12).map((q, i) => el(
+          'div',
+          { className: 'preview-q-item' },
+          el('span', { className: 'mono-label' }, `#${i + 1} ${q.topic || subject} (${q.type || 'mcq'})`),
+          el('span', {}, String(q.question || ''))
+        ))
+      )
+    );
+  } catch (err) {
+    previewEl.replaceChildren(
+      el('div', { className: 'mono-label' }, tr('jsonPreviewTitle')),
+      el('div', { style: { color: 'var(--err)', fontSize: '12px' } }, err.message || tr('invalidJson'))
+    );
+  }
 }
 
 function renderCreateView() {
   const f = uiState.formDraft;
   const sampleJson = JSON.stringify(tr('sampleQuiz'), null, 2);
+  const jsonPreviewEl = el('div', { className: 'builder-card' });
+  updateJsonPreviewBox(jsonPreviewEl, uiState.jsonDraft);
+
+  const submitFormQuiz = async () => {
+    try {
+      const payload = {
+        title: f.title.trim(),
+        subject: f.subject.trim() || tr('defaultSubject'),
+        description: f.description.trim(),
+        difficulty: f.difficulty,
+        mode: f.mode,
+        timeLimitSec: (f.timeLimitMin || 0) * 60,
+        questions: f.questions.map((qd) => ({
+          type: qd.type,
+          topic: qd.topic.trim() || tr('defaultSubject'),
+          question: qd.question.trim(),
+          code: qd.code,
+          language: qd.language.trim(),
+          options: qd.options.map((o) => o.trim()).filter(Boolean),
+          answer: qd.type === 'multi_select' ? qd.multiAnswers : qd.answer,
+          hint: qd.hint.trim(),
+          explanation: qd.explanation.trim() || tr('defaultExplanation')
+        }))
+      };
+      const snap = await callServerTool('quiz_app_create_quiz', payload);
+      if (snap?.activeQuiz) {
+        uiState.formDraft = createEmptyFormDraft();
+        uiState.activeView = 'play';
+        ingestSnapshot(snap, { resetViewFlags: true });
+        showToast(tr('quizCreatedToast'));
+      }
+    } catch (err) {
+      showToast(err.message || tr('checkFormError'), true);
+    }
+  };
 
   return el(
     'div',
-    { className: 'stage-container' },
+    { className: 'stage-wide' },
     el(
       'div',
       { className: 'view-header' },
@@ -1309,191 +1401,212 @@ function renderCreateView() {
     uiState.createMode === 'json'
       ? el(
           'div',
-          { className: 'builder-card' },
+          { className: 'json-workspace' },
           el(
-            'div',
-            { className: 'player-header' },
-            el('span', { className: 'footer-hint-text' }, tr('jsonHint')),
-            el('button', {
-              type: 'button',
-              onClick: () => { uiState.jsonDraft = sampleJson; uiState.jsonError = ''; render(); }
-            }, tr('loadSample'))
-          ),
-          el('textarea', {
-            className: 'textarea-input',
-            rows: '13',
-            placeholder: sampleJson,
-            'aria-label': tr('jsonHint'),
-            value: uiState.jsonDraft,
-            onInput: (e) => { uiState.jsonDraft = e.target.value; uiState.jsonError = ''; }
-          }),
-          uiState.jsonError && el('div', { style: { color: 'var(--err)', fontSize: '12px' } }, uiState.jsonError),
-          el(
-            'div',
-            { className: 'footer-actions' },
-            el('button', {
-              type: 'button',
-              className: 'primary',
-              onClick: async () => {
-                try {
-                  const parsed = JSON.parse(uiState.jsonDraft);
-                  const snap = await callServerTool('quiz_app_create_quiz', parsed);
-                  if (snap?.activeQuiz) {
-                    uiState.activeView = 'play';
-                    ingestSnapshot(snap, { resetViewFlags: true });
-                    showToast(tr('quizCreatedToast'));
-                  }
-                } catch (err) {
-                  uiState.jsonError = err.message || tr('invalidJson');
-                  render();
-                }
-              }
-            }, svgIcon('check', 14), tr('savePlayBtn'))
-          )
-        )
-      : el(
-          'div',
-          { className: 'stage-container' },
-          el(
-            'div',
-            { className: 'builder-card' },
-            el(
-              'div',
-              { className: 'form-grid-2' },
-              el('label', { className: 'field-label' }, tr('fieldTitle'),
-                el('input', { className: 'text-input', placeholder: tr('placeholderTitle'), value: f.title, onInput: (e) => { f.title = e.target.value; } })),
-              el('label', { className: 'field-label' }, tr('fieldSubject'),
-                el('input', { className: 'text-input', placeholder: tr('placeholderSubject'), value: f.subject, onInput: (e) => { f.subject = e.target.value; } })),
-              el('label', { className: 'field-label' }, tr('fieldMode'),
-                el('select', { className: 'select-input', value: f.mode, onChange: (e) => { f.mode = e.target.value; } },
-                  el('option', { value: 'practice' }, tr('optPractice')),
-                  el('option', { value: 'exam' }, tr('optExam')))),
-              el('label', { className: 'field-label' }, tr('fieldTimeLimit'),
-                el('input', { type: 'number', min: '0', className: 'text-input', value: f.timeLimitMin, onInput: (e) => { f.timeLimitMin = Number(e.target.value) || 0; } }))
-            )
-          ),
-          f.questions.map((qd, qIdx) => el(
             'div',
             { className: 'builder-card' },
             el(
               'div',
               { className: 'player-header' },
-              el('span', { className: 'counter-label' }, tr('questionNum', { num: qIdx + 1 })),
-              el(
-                'div',
-                { className: 'player-tools' },
-                el('select', {
-                  className: 'select-input',
-                  style: { width: 'auto', padding: '4px 8px' },
-                  value: qd.type,
-                  onChange: (e) => {
-                    qd.type = e.target.value;
-                    if (qd.type === 'true_false') {
-                      qd.options = uiState.locale === 'id' ? ['Benar', 'Salah'] : ['True', 'False'];
-                      qd.answer = 0;
-                    } else if (qd.options.length < 2) {
-                      qd.options = ['', '', '', ''];
+              el('span', { className: 'footer-hint-text' }, tr('jsonHint')),
+              el('button', {
+                type: 'button',
+                onClick: () => { uiState.jsonDraft = sampleJson; uiState.jsonError = ''; render(); }
+              }, tr('loadSample'))
+            ),
+            el('textarea', {
+              className: 'textarea-input',
+              rows: '14',
+              placeholder: sampleJson,
+              'aria-label': tr('jsonHint'),
+              value: uiState.jsonDraft,
+              onInput: (e) => {
+                uiState.jsonDraft = e.target.value;
+                uiState.jsonError = '';
+                updateJsonPreviewBox(jsonPreviewEl, uiState.jsonDraft);
+              }
+            }),
+            uiState.jsonError && el('div', { style: { color: 'var(--err)', fontSize: '12px' } }, uiState.jsonError),
+            el(
+              'div',
+              { className: 'footer-actions' },
+              el('button', {
+                type: 'button',
+                className: 'primary',
+                onClick: async () => {
+                  try {
+                    const parsed = JSON.parse(uiState.jsonDraft);
+                    const snap = await callServerTool('quiz_app_create_quiz', parsed);
+                    if (snap?.activeQuiz) {
+                      uiState.activeView = 'play';
+                      ingestSnapshot(snap, { resetViewFlags: true });
+                      showToast(tr('quizCreatedToast'));
                     }
+                  } catch (err) {
+                    uiState.jsonError = err.message || tr('invalidJson');
                     render();
                   }
-                },
-                el('option', { value: 'mcq' }, tr('typeMcq')),
-                el('option', { value: 'true_false' }, tr('typeTfLabel')),
-                el('option', { value: 'multi_select' }, tr('typeMultiLabel'))),
-                f.questions.length > 1 && el('button', {
-                  type: 'button',
-                  className: 'icon-btn danger',
-                  'aria-label': tr('deleteTitle'),
-                  onClick: () => { f.questions.splice(qIdx, 1); render(); }
-                }, svgIcon('trash', 13))
+                }
+              }, svgIcon('check', 14), tr('savePlayBtn'))
+            )
+          ),
+          jsonPreviewEl
+        )
+      : el(
+          'div',
+          { className: 'builder-workspace' },
+          el(
+            'div',
+            { className: 'builder-meta-col' },
+            el(
+              'div',
+              { className: 'builder-card' },
+              el('div', { className: 'mono-label' }, tr('builderMetaTitle')),
+              el('label', { className: 'field-label' }, tr('fieldTitle'),
+                el('input', { className: 'text-input', placeholder: tr('placeholderTitle'), value: f.title, onInput: (e) => { f.title = e.target.value; } })),
+              el('label', { className: 'field-label' }, tr('fieldSubject'),
+                el('input', { className: 'text-input', placeholder: tr('placeholderSubject'), value: f.subject, onInput: (e) => { f.subject = e.target.value; } })),
+              el('label', { className: 'field-label' }, tr('fieldDesc'),
+                el('textarea', { className: 'textarea-input', rows: '2', placeholder: tr('placeholderDesc'), value: f.description, onInput: (e) => { f.description = e.target.value; } })),
+              el(
+                'div',
+                { className: 'builder-split-2' },
+                el('label', { className: 'field-label' }, tr('fieldMode'),
+                  el('select', { className: 'select-input', value: f.mode, onChange: (e) => { f.mode = e.target.value; } },
+                    el('option', { value: 'practice' }, tr('optPractice')),
+                    el('option', { value: 'exam' }, tr('optExam')))),
+                el('label', { className: 'field-label' }, tr('fieldTimeLimit'),
+                  el('input', { type: 'number', min: '0', className: 'text-input', value: f.timeLimitMin, onInput: (e) => { f.timeLimitMin = Number(e.target.value) || 0; } }))
               )
             ),
             el(
               'div',
-              { className: 'form-grid-2' },
-              el('label', { className: 'field-label' }, tr('fieldTopic'),
-                el('input', { className: 'text-input', placeholder: tr('placeholderTopic'), value: qd.topic, onInput: (e) => { qd.topic = e.target.value; } })),
-              el('label', { className: 'field-label' }, tr('fieldLang'),
-                el('input', { className: 'text-input', placeholder: tr('placeholderLang'), value: qd.language, onInput: (e) => { qd.language = e.target.value; } }))
-            ),
-            el('label', { className: 'field-label' }, tr('fieldPrompt'),
-              el('textarea', { className: 'textarea-input', rows: '2', value: qd.question, onInput: (e) => { qd.question = e.target.value; } })),
-            el('label', { className: 'field-label' }, tr('fieldCode'),
-              el('textarea', { className: 'textarea-input', rows: '2', value: qd.code, onInput: (e) => { qd.code = e.target.value; } })),
-            qd.options.map((opt, optIdx) => el(
-              'div',
-              { className: 'option-edit-row' },
-              el('input', {
-                type: qd.type === 'multi_select' ? 'checkbox' : 'radio',
-                name: `ans_${qIdx}`,
-                checked: qd.type === 'multi_select' ? qd.multiAnswers.includes(optIdx) : qd.answer === optIdx,
-                onChange: () => {
-                  if (qd.type === 'multi_select') {
-                    const p = qd.multiAnswers.indexOf(optIdx);
-                    if (p >= 0) qd.multiAnswers.splice(p, 1);
-                    else qd.multiAnswers.push(optIdx);
-                  } else {
-                    qd.answer = optIdx;
-                  }
-                  render();
-                }
-              }),
-              el('span', { className: 'opt-keycap' }, LETTERS[optIdx]),
-              el('input', {
-                type: 'text',
-                className: 'text-input',
-                disabled: qd.type === 'true_false',
-                placeholder: tr('placeholderOpt', { letter: LETTERS[optIdx] }),
-                value: opt,
-                onInput: (e) => { qd.options[optIdx] = e.target.value; }
-              })
-            )),
-            el('label', { className: 'field-label' }, tr('fieldExplanation'),
-              el('input', { className: 'text-input', placeholder: tr('placeholderExplanation'), value: qd.explanation, onInput: (e) => { qd.explanation = e.target.value; } }))
-          )),
+              { className: 'builder-card' },
+              el('div', { className: 'mono-label' }, tr('builderOutlineTitle', { count: f.questions.length })),
+              el(
+                'div',
+                { className: 'builder-outline-chips' },
+                f.questions.map((_, qIdx) => el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'builder-chip',
+                    onClick: () => document.getElementById(`q-draft-${qIdx}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                  },
+                  `#${qIdx + 1}`
+                ))
+              ),
+              el(
+                'div',
+                { className: 'builder-actions-col' },
+                el('button', {
+                  type: 'button',
+                  onClick: () => { f.questions.push(createBlankQuestionDraft()); render(); }
+                }, svgIcon('plus', 14), tr('addQuestion')),
+                el('button', {
+                  type: 'button',
+                  className: 'primary',
+                  onClick: submitFormQuiz
+                }, svgIcon('check', 14), tr('savePlayBtn'))
+              )
+            )
+          ),
           el(
             'div',
-            { className: 'player-footer' },
-            el('button', {
-              type: 'button',
-              onClick: () => { f.questions.push(createBlankQuestionDraft()); render(); }
-            }, svgIcon('plus', 14), tr('addQuestion')),
-            el('button', {
-              type: 'button',
-              className: 'primary',
-              onClick: async () => {
-                try {
-                  const payload = {
-                    title: f.title.trim(),
-                    subject: f.subject.trim() || tr('defaultSubject'),
-                    description: f.description.trim(),
-                    difficulty: f.difficulty,
-                    mode: f.mode,
-                    timeLimitSec: (f.timeLimitMin || 0) * 60,
-                    questions: f.questions.map((qd) => ({
-                      type: qd.type,
-                      topic: qd.topic.trim() || tr('defaultSubject'),
-                      question: qd.question.trim(),
-                      code: qd.code,
-                      language: qd.language.trim(),
-                      options: qd.options.map((o) => o.trim()).filter(Boolean),
-                      answer: qd.type === 'multi_select' ? qd.multiAnswers : qd.answer,
-                      hint: qd.hint.trim(),
-                      explanation: qd.explanation.trim() || tr('defaultExplanation')
-                    }))
-                  };
-                  const snap = await callServerTool('quiz_app_create_quiz', payload);
-                  if (snap?.activeQuiz) {
-                    uiState.formDraft = createEmptyFormDraft();
-                    uiState.activeView = 'play';
-                    ingestSnapshot(snap, { resetViewFlags: true });
-                    showToast(tr('quizCreatedToast'));
-                  }
-                } catch (err) {
-                  showToast(err.message || tr('checkFormError'), true);
-                }
-              }
-            }, svgIcon('check', 14), tr('savePlayBtn'))
+            { className: 'builder-questions-col' },
+            f.questions.map((qd, qIdx) => el(
+              'div',
+              { id: `q-draft-${qIdx}`, className: 'builder-card' },
+              el(
+                'div',
+                { className: 'player-header' },
+                el('span', { className: 'counter-label' }, tr('questionNum', { num: qIdx + 1 })),
+                el(
+                  'div',
+                  { className: 'player-tools' },
+                  el('select', {
+                    className: 'select-input',
+                    style: { width: 'auto', padding: '4px 8px' },
+                    value: qd.type,
+                    onChange: (e) => {
+                      qd.type = e.target.value;
+                      if (qd.type === 'true_false') {
+                        qd.options = uiState.locale === 'id' ? ['Benar', 'Salah'] : ['True', 'False'];
+                        qd.answer = 0;
+                      } else if (qd.options.length < 2) {
+                        qd.options = ['', '', '', ''];
+                      }
+                      render();
+                    }
+                  },
+                  el('option', { value: 'mcq' }, tr('typeMcq')),
+                  el('option', { value: 'true_false' }, tr('typeTfLabel')),
+                  el('option', { value: 'multi_select' }, tr('typeMultiLabel'))),
+                  f.questions.length > 1 && el('button', {
+                    type: 'button',
+                    className: 'icon-btn danger',
+                    'aria-label': tr('deleteTitle'),
+                    onClick: () => { f.questions.splice(qIdx, 1); render(); }
+                  }, svgIcon('trash', 13))
+                )
+              ),
+              el(
+                'div',
+                { className: 'builder-split-2' },
+                el('label', { className: 'field-label' }, tr('fieldTopic'),
+                  el('input', { className: 'text-input', placeholder: tr('placeholderTopic'), value: qd.topic, onInput: (e) => { qd.topic = e.target.value; } })),
+                el('label', { className: 'field-label' }, tr('fieldLang'),
+                  el('input', { className: 'text-input', placeholder: tr('placeholderLang'), value: qd.language, onInput: (e) => { qd.language = e.target.value; } }))
+              ),
+              el(
+                'div',
+                { className: 'builder-split-2' },
+                el('label', { className: 'field-label' }, tr('fieldPrompt'),
+                  el('textarea', { className: 'textarea-input', rows: '3', value: qd.question, onInput: (e) => { qd.question = e.target.value; } })),
+                el('label', { className: 'field-label' }, tr('fieldCode'),
+                  el('textarea', { className: 'textarea-input', rows: '3', value: qd.code, onInput: (e) => { qd.code = e.target.value; } }))
+              ),
+              el(
+                'div',
+                { className: 'options-edit-grid' },
+                qd.options.map((opt, optIdx) => el(
+                  'div',
+                  { className: 'option-edit-row' },
+                  el('input', {
+                    type: qd.type === 'multi_select' ? 'checkbox' : 'radio',
+                    name: `ans_${qIdx}`,
+                    checked: qd.type === 'multi_select' ? qd.multiAnswers.includes(optIdx) : qd.answer === optIdx,
+                    onChange: () => {
+                      if (qd.type === 'multi_select') {
+                        const p = qd.multiAnswers.indexOf(optIdx);
+                        if (p >= 0) qd.multiAnswers.splice(p, 1);
+                        else qd.multiAnswers.push(optIdx);
+                      } else {
+                        qd.answer = optIdx;
+                      }
+                      render();
+                    }
+                  }),
+                  el('span', { className: 'opt-keycap' }, LETTERS[optIdx]),
+                  el('input', {
+                    type: 'text',
+                    className: 'text-input',
+                    disabled: qd.type === 'true_false',
+                    placeholder: tr('placeholderOpt', { letter: LETTERS[optIdx] }),
+                    value: opt,
+                    onInput: (e) => { qd.options[optIdx] = e.target.value; }
+                  })
+                ))
+              ),
+              el(
+                'div',
+                { className: 'builder-split-2' },
+                el('label', { className: 'field-label' }, tr('fieldHint'),
+                  el('input', { className: 'text-input', placeholder: tr('placeholderHint'), value: qd.hint, onInput: (e) => { qd.hint = e.target.value; } })),
+                el('label', { className: 'field-label' }, tr('fieldExplanation'),
+                  el('input', { className: 'text-input', placeholder: tr('placeholderExplanation'), value: qd.explanation, onInput: (e) => { qd.explanation = e.target.value; } }))
+              )
+            ))
           )
         )
   );

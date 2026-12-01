@@ -4,6 +4,16 @@ All notable changes to **Antigravity Quiz (`agy-quiz`)** are documented in this 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-02
+
+### Fixed
+- Fixed flex-column collapse bug in the Form Builder (`renderCreateView`) caused by a nested `.stage-container` missing `width: 100%`.
+
+### Added
+- **Dynamic Multi-Column Responsive Layouts (`@container stage`)**: Expanded Studio views to `max-width: 1140px` (`.stage-wide`) with CSS Container Queries that scale smoothly across wide screens, side panes, and inline chat.
+- **Split Form Builder & Live JSON Preview**: Sticky left metadata/outline sidebar in Form Builder, 2x2 option grids, and a live parsed question preview pane in JSON Import mode.
+- **Adaptive Option & Bento Grids**: Short and True/False options automatically arrange into 2 columns in Play mode, and Stats & Results views display side-by-side bento panels on wide viewports.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
