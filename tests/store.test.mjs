@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import {
+  createFreshAttempt,
+  evaluateAttempt,
+  isAnswerCorrect,
+  normalizeQuizInput
+} from '../shared/quiz-schema.mjs';
+import { createQuizStore } from '../server/store.mjs';
+
+function makeTempDir() {
+  return mkdtempSync(join(tmpdir(), 'agy-quiz-store-test-'));
+}
+
+test('schema: normalizes mcq, true_false, and multi_select and validates answers', () => {
+  const quiz = normalizeQuizInput({
+    title: 'Schema Validation',
+    subject: 'Algorithms',
+    questions: [
+      {
+        type: 'mcq',
+        topic: 'Complexity',
+        question: 'What is the worst-case time complexity of binary search?',
+        options: ['O(n)', 'O(log n)', 'O(n^2)'],
+        answer: 1,
+        explanation: 'Each step halves the search interval.'
+      },
+      {
+        type: 'true_false',
+        topic: 'Data Structures',
+        question: 'A stack follows Last-In First-Out (LIFO) order.',
+        answer: true,
+        explanation: 'Items pushed last are popped first.'
+      },
+      {
+        type: 'multi_select',
+        topic: 'Sorting',
+        question: 'Select algorithms with O(n log n) average time complexity:',
+        options: ['Merge Sort', 'Bubble Sort', 'Quick Sort', 'Insertion Sort'],
+        answer: [2, 0],
+        explanation: 'Merge Sort and Quick Sort run in O(n log n) on average.'
+      }
+    ]
+  });
+
+  assert.equal(quiz.questions.length, 3);
+  assert.deepEqual(quiz.questions[1].options, ['True', 'False']);
+  assert.equal(quiz.questions[1].answer, 0);
+  assert.deepEqual(quiz.questions[2].answer, [0, 2]);
+
+  assert.equal(isAnswerCorrect(quiz.questions[0], 1), true);
+  assert.equal(isAnswerCorrect(quiz.questions[0], 0), false);
+  assert.equal(isAnswerCorrect(quiz.questions[1], 0), true);
+  assert.equal(isAnswerCorrect(quiz.questions[2], [2, 0]), true);
+  assert.equal(isAnswerCorrect(quiz.questions[2], [0]), false);
+
+  assert.throws(() => normalizeQuizInput({
+    title: 'Invalid',
+    questions: [{ question: 'X', options: ['A', 'B'], answer: 5 }]
+  }), /out of range/i);
+});
+
+test('store: starts with clean empty state, persists attempts, computes stats & allows deleting all quizzes', () => {
+  const dir = makeTempDir();
+  try {
+    const store = createQuizStore(dir);
+    const initial = store.getSnapshot();
+    assert.equal(initial.library.length, 0);
+    assert.equal(initial.activeQuiz, null);
+    assert.equal(initial.activeAttempt, null);
+
+    const created = store.createQuiz({
+      title: 'SQL Fundamentals',
+      subject: 'SQL',
+      mode: 'exam',
+      timeLimitSec: 300,
+      questions: [
+        {
+          type: 'mcq',
+          topic: 'Normalization',
+          question: 'What does First Normal Form (1NF) forbid?',
+          options: ['Primary keys', 'Non-atomic / repeating values', 'Foreign keys'],
+          answer: 1,
+          explanation: '1NF requires atomic column values without repeating groups.'
+        },
+        {
+          type: 'true_false',
+          topic: 'Filtering',
+          question: 'WHERE filters rows before GROUP BY executes.',
+          answer: true,
+          explanation: 'WHERE runs before grouping; HAVING filters grouped rows.'
+        },
+        {
+          type: 'multi_select',
+          topic: 'Constraints',
+          question: 'Which SQL clauses define integrity constraints?',
+          options: ['PRIMARY KEY', 'FOREIGN KEY', 'ORDER BY'],
+          answer: [0, 1],
+          explanation: 'ORDER BY sorts results rather than enforcing table constraints.'
+        }
+      ]
+    });
+
+    assert.equal(created.library.length, 1);
+    const attempt = created.activeAttempt;
+    attempt.answers[created.activeQuiz.questions[0].id] = 1; // correct
+    attempt.answers[created.activeQuiz.questions[1].id] = 1; // wrong (expected 0)
+    attempt.answers[created.activeQuiz.questions[2].id] = [0, 1]; // correct
+    attempt.completedAt = new Date().toISOString();
+
+    const saved = store.saveAttempt(created.activeQuiz.id, attempt);
+    const ev = evaluateAttempt(saved.activeQuiz, saved.activeAttempt);
+    assert.equal(ev.correct, 2);
+    assert.equal(ev.wrong, 1);
+    assert.equal(ev.accuracyPct, 67);
+    assert.equal(saved.stats.totalAttempts, 1);
+    assert.equal(saved.stats.weakTopics.length, 1);
+    assert.equal(saved.stats.weakTopics[0].topic, 'Filtering');
+
+    // Remedial session targeting only missed question
+    const remedial = store.selectQuiz(created.activeQuiz.id, {
+      startFresh: true,
+      mode: 'practice',
+      onlyWrongFromAttemptId: attempt.id
+    });
+    assert.equal(remedial.activeAttempt.questionIds.length, 1);
+    assert.equal(remedial.activeAttempt.questionIds[0], created.activeQuiz.questions[1].id);
+
+    // Reload store from disk to verify persistence
+    const reloadedStore = createQuizStore(dir);
+    const reloaded = reloadedStore.getSnapshot({ quizId: created.activeQuiz.id });
+    assert.equal(reloaded.library.length, 1);
+    assert.equal(reloaded.stats.totalAttempts, 1);
+
+    // Delete last quiz cleanly back to empty state
+    const afterDelete = reloadedStore.deleteQuiz(created.activeQuiz.id);
+    assert.equal(afterDelete.library.length, 0);
+    assert.equal(afterDelete.activeQuiz, null);
+    assert.equal(afterDelete.activeAttempt, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('attempt shuffle: optionOrders preserves canonical answer mapping', () => {
+  const quiz = normalizeQuizInput({
+    title: 'Shuffle Check',
+    questions: [
+      {
+        type: 'mcq',
+        topic: 'Test',
+        question: 'Pick C',
+        options: ['A', 'B', 'C', 'D'],
+        answer: 2,
+        explanation: 'C is index 2.'
+      }
+    ]
+  });
+  let seed = 0.9;
+  const att = createFreshAttempt(quiz, {
+    shuffleOptions: true,
+    rng: () => {
+      seed = (seed + 0.37) % 1;
+      return seed;
+    }
+  });
+  const order = att.optionOrders[quiz.questions[0].id];
+  assert.equal(order.length, 4);
+  assert.deepEqual([...order].sort((a, b) => a - b), [0, 1, 2, 3]);
+  assert.equal(isAnswerCorrect(quiz.questions[0], 2), true);
+});

@@ -1,0 +1,12 @@
+{
+  "name": "agy-quiz",
+  "displayName": "Antigravity Quiz",
+  "version": "0.2.0",
+  "description": "Modular interactive quiz engine & Quiz Studio with inline chat mode, full-tab studio, practice/exam modes, syntax-highlighted code blocks, and topic mastery tracking.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Create a 5-question interactive quiz in chat on TypeScript generics",
+    "Open Quiz Studio in a new tab for a timed SQL practice exam",
+    "Review my missed quiz questions and generate a targeted follow-up drill"
+  ]
+}

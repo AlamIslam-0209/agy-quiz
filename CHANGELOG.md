@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to **Antigravity Quiz (`agy-quiz`)** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.0] - 2026-12-02
+
+### Added
+- **Minimalist Editorial UI Redesign**: Neutral Light/Dark monochrome surfaces, `1px` hairlines, Cobalt accents, monospace telemetry labels, visible `:focus-visible` outlines, and `prefers-reduced-motion` support.
+- **Bilingual UI (`EN / ID`)**: Automatic locale detection from host/browser context with a live `EN / ID` toggle and language-adaptive AI authoring instructions in `SKILL.md` and `AGENTS.md`.
+- **Clean Empty State**: First-run empty state with quick-create, JSON import, and starter chat prompt actions.
+- **Portable Self-Contained Build**: Added `scripts/build-server.mjs` to bundle `dist/server.mjs` alongside `dist/app.html`, enabling `${PLUGIN_ROOT}` portability across Windows, macOS, and Linux.
+- **GitHub Community Files**: Added `LICENSE` (MIT), `.gitignore`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, and `.github/` templates.
+
+### Changed
+- Removed hardcoded starter quiz data so new installations begin cleanly with an empty library.
+- Updated `store.deleteQuiz()` to allow deleting down to zero quizzes cleanly.
+- Expanded `tests/server.test.mjs` to verify `dist/server.mjs` booting end-to-end over stdio.
+
+## [0.1.0] - 2026-12-01
+
+### Added
+- Initial release of `agy-quiz` MCP App plugin with `quiz_present` (inline chat) and `open_quiz_studio` (side pane & global tab).
+- Support for `mcq`, `true_false`, and `multi_select` question types, Practice & Exam modes, syntax-highlighted code blocks, topic mastery analytics, remedial wrong-only drills, and AI chat review bridge.
