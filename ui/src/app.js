@@ -4,6 +4,8 @@ import {
   applyHostStyleVariables
 } from '@modelcontextprotocol/ext-apps';
 import {
+  DEFAULT_SPACE_ID,
+  SPACE_COLORS,
   evaluateAttempt,
   hasAnswerValue,
   isAnswerCorrect
@@ -20,6 +22,10 @@ const uiState = {
   snapshot: null,
   surfaceHint: null, // 'inline' | 'tab'
   activeView: 'play', // 'play' | 'library' | 'stats' | 'create'
+  activeSpaceId: 'all', // 'all' | spaceId
+  spaceForm: null, // null | { mode: 'create' | 'edit', spaceId?: string, name: string, color: string }
+  pendingDeleteSpaceId: null,
+  statsSubjectFilter: null,
   boundQuizId: null,
   hasToolResult: false,
   pendingToolInput: null,
@@ -54,6 +60,7 @@ function createEmptyFormDraft() {
   return {
     title: '',
     subject: '',
+    spaceId: '',
     description: '',
     difficulty: 'medium',
     mode: 'practice',
@@ -174,7 +181,166 @@ function applyHostContext(ctx) {
   }
 }
 
-const app = new App({ name: 'Antigravity Quiz Studio', version: '0.2.2' }, {});
+const app = new App({ name: 'Antigravity Quiz Studio', version: '0.3.0' }, {});
+
+function getSpaces(snap) {
+  return Array.isArray(snap?.spaces) ? snap.spaces : [];
+}
+
+function findSpace(snap, spaceId) {
+  const spaces = getSpaces(snap);
+  return spaces.find((s) => s.id === spaceId) || spaces.find((s) => s.id === DEFAULT_SPACE_ID) || spaces[0] || null;
+}
+
+function displaySpaceName(space) {
+  if (!space) return tr('defaultSpaceName');
+  if (space.id === DEFAULT_SPACE_ID && space.name === 'General') return tr('defaultSpaceName');
+  return space.name;
+}
+
+function setActiveSpace(spaceId) {
+  uiState.activeSpaceId = spaceId || 'all';
+  uiState.subjectFilter = null;
+  uiState.statsSubjectFilter = null;
+  render();
+}
+
+function openCreateSpaceForm() {
+  const count = getSpaces(uiState.snapshot).length;
+  uiState.spaceForm = {
+    mode: 'create',
+    name: '',
+    color: SPACE_COLORS[count % SPACE_COLORS.length]
+  };
+  render();
+}
+
+function openEditSpaceForm(space) {
+  uiState.spaceForm = {
+    mode: 'edit',
+    spaceId: space.id,
+    name: space.name,
+    color: space.color || SPACE_COLORS[0]
+  };
+  render();
+}
+
+async function submitSpaceForm() {
+  const form = uiState.spaceForm;
+  if (!form) return;
+  const name = form.name.trim();
+  if (!name) return;
+  try {
+    if (form.mode === 'edit' && form.spaceId) {
+      const snap = await callServerTool('quiz_app_update_space', {
+        spaceId: form.spaceId,
+        name,
+        color: form.color
+      });
+      uiState.spaceForm = null;
+      if (snap && Array.isArray(snap.library)) ingestSnapshot(snap, { resetViewFlags: false });
+      showToast(tr('spaceUpdated'));
+    } else {
+      const res = await callServerTool('quiz_app_create_space', {
+        name,
+        color: form.color
+      });
+      uiState.spaceForm = null;
+      if (res?.createdSpace?.id) {
+        uiState.activeSpaceId = res.createdSpace.id;
+      }
+      if (res && Array.isArray(res.library)) ingestSnapshot(res, { resetViewFlags: false });
+      showToast(tr('spaceCreated'));
+    }
+  } catch (err) {
+    showToast(err.message || tr('checkFormError'), true);
+  }
+}
+
+function renderSpaceEditorInline() {
+  const form = uiState.spaceForm;
+  if (!form) return null;
+  return el(
+    'div',
+    { className: 'space-editor-inline' },
+    el('div', { className: 'mono-label' }, form.mode === 'edit' ? tr('editSpace') : tr('newSpace')),
+    el('input', {
+      type: 'text',
+      className: 'text-input',
+      placeholder: tr('spaceNamePlaceholder'),
+      value: form.name,
+      onInput: (e) => { form.name = e.target.value; },
+      onKeydown: (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submitSpaceForm(); }
+        if (e.key === 'Escape') { uiState.spaceForm = null; render(); }
+      }
+    }),
+    el(
+      'div',
+      { className: 'color-swatches' },
+      SPACE_COLORS.map((hex) => el('button', {
+        type: 'button',
+        className: `color-swatch${form.color === hex ? ' active' : ''}`,
+        style: { backgroundColor: hex },
+        'aria-label': hex,
+        onClick: () => { form.color = hex; render(); }
+      }))
+    ),
+    el(
+      'div',
+      { className: 'footer-actions', style: { marginLeft: 0 } },
+      el('button', {
+        type: 'button',
+        className: 'primary',
+        style: { flex: 1 },
+        onClick: submitSpaceForm
+      }, tr('saveBtn')),
+      el('button', {
+        type: 'button',
+        onClick: () => { uiState.spaceForm = null; render(); }
+      }, tr('cancelBtn'))
+    )
+  );
+}
+
+function renderSpaceScopeBar(snap) {
+  const spaces = getSpaces(snap);
+  const totalCount = snap.library?.length || 0;
+  return el(
+    'div',
+    { className: 'space-scope-bar' },
+    el(
+      'button',
+      {
+        type: 'button',
+        className: `space-pill${uiState.activeSpaceId === 'all' ? ' active' : ''}`,
+        onClick: () => setActiveSpace('all')
+      },
+      svgIcon('layers', 12),
+      `${tr('allSpaces')} (${totalCount})`
+    ),
+    spaces.map((sp) => el(
+      'button',
+      {
+        type: 'button',
+        className: `space-pill${uiState.activeSpaceId === sp.id ? ' active' : ''}`,
+        onClick: () => setActiveSpace(sp.id)
+      },
+      el('span', { className: 'space-dot', style: { backgroundColor: sp.color } }),
+      `${displaySpaceName(sp)} (${sp.quizCount ?? 0})`
+    )),
+    el(
+      'button',
+      {
+        type: 'button',
+        className: 'space-pill ghost',
+        onClick: openCreateSpaceForm
+      },
+      svgIcon('plus', 12),
+      tr('newSpace')
+    )
+  );
+}
 
 async function syncBoundQuizState(quizId, seq) {
   if (!quizId) return;
@@ -253,6 +419,12 @@ app.onhostcontextchanged = (ctx) => {
 
 function ingestSnapshot(snapshot, { resetViewFlags = false } = {}) {
   uiState.snapshot = snapshot;
+  if (uiState.activeSpaceId !== 'all') {
+    const spaces = getSpaces(snapshot);
+    if (!spaces.some((s) => s.id === uiState.activeSpaceId)) {
+      uiState.activeSpaceId = 'all';
+    }
+  }
   if (resetViewFlags) {
     uiState.showHint = false;
     uiState.showInlineLibrary = false;
@@ -659,6 +831,7 @@ function renderPlayView(surface) {
   const timerInfo = getTimerText(activeQuiz, activeAttempt);
 
   const typeLabel = q.type === 'multi_select' ? tr('typeMulti') : (q.type === 'true_false' ? tr('typeTf') : null);
+  const quizSpace = findSpace(uiState.snapshot, activeQuiz.spaceId);
 
   const header = el(
     'div',
@@ -668,6 +841,12 @@ function renderPlayView(surface) {
       { className: 'player-meta' },
       el('span', { className: 'counter-label' }, tr('questionCounter', { current: idx + 1, total: orderedQuestions.length })),
       el('span', { className: 'pill topic' }, q.topic || activeQuiz.subject),
+      quizSpace && quizSpace.id !== DEFAULT_SPACE_ID && el(
+        'span',
+        { className: 'pill' },
+        el('span', { className: 'space-dot', style: { backgroundColor: quizSpace.color } }),
+        displaySpaceName(quizSpace)
+      ),
       typeLabel && el('span', { className: 'pill' }, typeLabel),
       isPractice && evaluation.currentStreak >= 2 && el(
         'span',
@@ -1136,12 +1315,17 @@ function renderResultsView(quiz, attempt, orderedQuestions, evaluation, surface)
 
 function renderLibraryView() {
   const { library, activeQuiz } = uiState.snapshot;
+  const spaces = getSpaces(uiState.snapshot);
+  const spaceScoped = uiState.activeSpaceId === 'all'
+    ? library
+    : library.filter((item) => item.spaceId === uiState.activeSpaceId);
+
   const allKey = '__ALL__';
   const activeFilter = uiState.subjectFilter || allKey;
-  const subjects = [allKey, ...new Set(library.map((q) => q.subject))];
+  const subjects = [allKey, ...new Set(spaceScoped.map((q) => q.subject))];
   const needle = uiState.searchQuery.trim().toLowerCase();
 
-  const filtered = library.filter((item) => {
+  const filtered = spaceScoped.filter((item) => {
     const matchSubj = activeFilter === allKey || item.subject === activeFilter;
     const matchSearch = !needle || item.title.toLowerCase().includes(needle) || item.subject.toLowerCase().includes(needle);
     return matchSubj && matchSearch;
@@ -1153,7 +1337,7 @@ function renderLibraryView() {
     el(
       'div',
       { className: 'view-header' },
-      el('div', { className: 'view-title' }, tr('libraryHeader', { count: library.length })),
+      el('div', { className: 'view-title' }, tr('libraryHeader', { count: spaceScoped.length })),
       el(
         'button',
         {
@@ -1165,137 +1349,201 @@ function renderLibraryView() {
         tr('createQuizBtn')
       )
     ),
+    renderSpaceScopeBar(uiState.snapshot),
+    renderSpaceEditorInline(),
     library.length === 0
       ? renderEmptyState('studio')
-      : [
-          el(
+      : spaceScoped.length === 0
+        ? el(
             'div',
-            { className: 'search-row' },
+            { className: 'empty-card' },
+            el('div', { className: 'empty-emblem' }, svgIcon('folder', 18)),
+            el('div', { className: 'empty-title' }, tr('emptySpaceLibrary')),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'primary',
+                onClick: () => { uiState.activeView = 'create'; render(); }
+              },
+              svgIcon('plus', 14),
+              tr('createQuizBtn')
+            )
+          )
+        : [
             el(
               'div',
-              { className: 'search-input-wrap' },
-              svgIcon('search', 14),
-              el('input', {
-                type: 'text',
-                className: 'text-input',
-                placeholder: tr('searchPlaceholder'),
-                'aria-label': tr('searchPlaceholder'),
-                value: uiState.searchQuery,
-                onInput: (e) => { uiState.searchQuery = e.target.value; render(); }
-              })
+              { className: 'search-row' },
+              el(
+                'div',
+                { className: 'search-input-wrap' },
+                svgIcon('search', 14),
+                el('input', {
+                  type: 'text',
+                  className: 'text-input',
+                  placeholder: tr('searchPlaceholder'),
+                  'aria-label': tr('searchPlaceholder'),
+                  value: uiState.searchQuery,
+                  onInput: (e) => { uiState.searchQuery = e.target.value; render(); }
+                })
+              ),
+              el(
+                'div',
+                { className: 'filter-pills' },
+                subjects.map((subj) => el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: `filter-pill${activeFilter === subj ? ' active' : ''}`,
+                    onClick: () => { uiState.subjectFilter = subj === allKey ? null : subj; render(); }
+                  },
+                  subj === allKey ? tr('allFilter') : subj
+                ))
+              )
             ),
             el(
               'div',
-              { className: 'filter-pills' },
-              subjects.map((subj) => el(
-                'button',
-                {
-                  type: 'button',
-                  className: `filter-pill${activeFilter === subj ? ' active' : ''}`,
-                  onClick: () => { uiState.subjectFilter = subj === allKey ? null : subj; render(); }
-                },
-                subj === allKey ? tr('allFilter') : subj
-              ))
-            )
-          ),
-          el(
-            'div',
-            { className: 'library-grid' },
-            filtered.map((item) => {
-              const isConfirming = uiState.pendingDeleteId === item.id;
-              return el(
-                'div',
-                { className: 'quiz-card' },
-                el(
+              { className: 'library-grid' },
+              filtered.map((item) => {
+                const isConfirming = uiState.pendingDeleteId === item.id;
+                const itemSpace = findSpace(uiState.snapshot, item.spaceId);
+                return el(
                   'div',
-                  { className: 'player-header' },
-                  el('span', { className: 'pill topic' }, item.subject),
-                  el('span', { className: 'pill' }, tr('questionCount', { count: item.questionCount }))
-                ),
-                el('div', { className: 'quiz-card-title' }, item.title),
-                item.description && el('div', { className: 'quiz-card-desc' }, item.description),
-                el(
-                  'div',
-                  { className: 'sq-meta' },
-                  el('span', {}, item.bestScorePct !== null ? tr('bestScore', { pct: item.bestScorePct }) : tr('notAttempted')),
-                  el('span', {}, tr('completedCount', { count: item.attemptsCount }))
-                ),
-                el(
-                  'div',
-                  { className: 'quiz-card-actions' },
+                  { className: 'quiz-card' },
                   el(
-                    'button',
-                    {
-                      type: 'button',
-                      className: activeQuiz && item.id === activeQuiz.id ? 'primary' : '',
-                      onClick: () => startQuizSession(item.id)
-                    },
-                    svgIcon('play', 13),
-                    item.hasInProgress ? tr('resumeBtn') : tr('playBtn')
+                    'div',
+                    { className: 'player-header' },
+                    el(
+                      'div',
+                      { className: 'player-meta' },
+                      el('span', { className: 'pill topic' }, item.subject),
+                      itemSpace && el(
+                        'span',
+                        { className: 'pill' },
+                        el('span', { className: 'space-dot', style: { backgroundColor: itemSpace.color } }),
+                        displaySpaceName(itemSpace)
+                      )
+                    ),
+                    el('span', { className: 'pill' }, tr('questionCount', { count: item.questionCount }))
                   ),
-                  item.wrongCount > 0 && item.latestAttemptId && el(
-                    'button',
-                    {
-                      type: 'button',
-                      onClick: () => startQuizSession(item.id, {
-                        startFresh: true,
-                        mode: 'practice',
-                        onlyWrongFromAttemptId: item.latestAttemptId
-                      })
-                    },
-                    svgIcon('rotate-ccw', 13),
-                    tr('missedBtn', { count: item.wrongCount })
+                  el('div', { className: 'quiz-card-title' }, item.title),
+                  item.description && el('div', { className: 'quiz-card-desc' }, item.description),
+                  el(
+                    'div',
+                    { className: 'sq-meta' },
+                    el('span', {}, item.bestScorePct !== null ? tr('bestScore', { pct: item.bestScorePct }) : tr('notAttempted')),
+                    el('span', {}, tr('completedCount', { count: item.attemptsCount }))
                   ),
                   el(
-                    'button',
-                    {
-                      type: 'button',
-                      className: isConfirming ? 'danger' : 'ghost',
-                      style: { marginLeft: 'auto' },
-                      title: tr('deleteTitle'),
-                      'aria-label': tr('deleteTitle'),
-                      onClick: async () => {
-                        if (!isConfirming) {
-                          uiState.pendingDeleteId = item.id;
-                          render();
-                          setTimeout(() => {
-                            if (uiState.pendingDeleteId === item.id) {
-                              uiState.pendingDeleteId = null;
-                              render();
-                            }
-                          }, 3000);
-                          return;
+                    'div',
+                    { className: 'quiz-card-actions' },
+                    el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: activeQuiz && item.id === activeQuiz.id ? 'primary' : '',
+                        onClick: () => startQuizSession(item.id)
+                      },
+                      svgIcon('play', 13),
+                      item.hasInProgress ? tr('resumeBtn') : tr('playBtn')
+                    ),
+                    item.wrongCount > 0 && item.latestAttemptId && el(
+                      'button',
+                      {
+                        type: 'button',
+                        onClick: () => startQuizSession(item.id, {
+                          startFresh: true,
+                          mode: 'practice',
+                          onlyWrongFromAttemptId: item.latestAttemptId
+                        })
+                      },
+                      svgIcon('rotate-ccw', 13),
+                      tr('missedBtn', { count: item.wrongCount })
+                    ),
+                    spaces.length > 1 && el(
+                      'select',
+                      {
+                        className: 'space-select-sm',
+                        title: tr('moveToSpace'),
+                        'aria-label': tr('moveToSpace'),
+                        value: item.spaceId,
+                        onChange: async (e) => {
+                          const targetSpaceId = e.target.value;
+                          try {
+                            const snap = await callServerTool('quiz_app_move_quiz', { quizId: item.id, spaceId: targetSpaceId });
+                            if (snap && Array.isArray(snap.library)) ingestSnapshot(snap, { resetViewFlags: false });
+                            const dest = findSpace(uiState.snapshot, targetSpaceId);
+                            showToast(tr('quizMoved', { space: displaySpaceName(dest) }));
+                          } catch (err) {
+                            showToast(err.message, true);
+                          }
                         }
-                        try {
-                          uiState.pendingDeleteId = null;
-                          const snap = await callServerTool('quiz_app_delete_quiz', { quizId: item.id });
-                          if (snap && Array.isArray(snap.library)) ingestSnapshot(snap, { resetViewFlags: true });
-                          showToast(tr('deletedToast'));
-                        } catch (err) {
-                          showToast(err.message, true);
+                      },
+                      spaces.map((sp) => el('option', { value: sp.id, selected: sp.id === item.spaceId }, displaySpaceName(sp)))
+                    ),
+                    el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: isConfirming ? 'danger' : 'ghost',
+                        style: { marginLeft: 'auto' },
+                        title: tr('deleteTitle'),
+                        'aria-label': tr('deleteTitle'),
+                        onClick: async () => {
+                          if (!isConfirming) {
+                            uiState.pendingDeleteId = item.id;
+                            render();
+                            setTimeout(() => {
+                              if (uiState.pendingDeleteId === item.id) {
+                                uiState.pendingDeleteId = null;
+                                render();
+                              }
+                            }, 3000);
+                            return;
+                          }
+                          try {
+                            uiState.pendingDeleteId = null;
+                            const snap = await callServerTool('quiz_app_delete_quiz', { quizId: item.id });
+                            if (snap && Array.isArray(snap.library)) ingestSnapshot(snap, { resetViewFlags: true });
+                            showToast(tr('deletedToast'));
+                          } catch (err) {
+                            showToast(err.message, true);
+                          }
                         }
-                      }
-                    },
-                    svgIcon('trash', 13),
-                    isConfirming ? tr('confirmDelete') : ''
+                      },
+                      svgIcon('trash', 13),
+                      isConfirming ? tr('confirmDelete') : ''
+                    )
                   )
-                )
-              );
-            })
-          )
-        ]
+                );
+              })
+            )
+          ]
   );
 }
 
 function renderStatsView() {
-  const { stats } = uiState.snapshot;
+  const { stats, statsBySpace } = uiState.snapshot;
+  const activeSpaceObj = uiState.activeSpaceId === 'all' ? null : findSpace(uiState.snapshot, uiState.activeSpaceId);
+  const scopedStats = activeSpaceObj && statsBySpace?.[activeSpaceObj.id]
+    ? statsBySpace[activeSpaceObj.id]
+    : stats;
+
+  const subjectList = [...new Set((scopedStats.topicMastery || []).map((tItem) => tItem.subject))];
+  const activeSubj = uiState.statsSubjectFilter && subjectList.includes(uiState.statsSubjectFilter)
+    ? uiState.statsSubjectFilter
+    : null;
+  const filteredMastery = activeSubj
+    ? scopedStats.topicMastery.filter((tItem) => tItem.subject === activeSubj)
+    : scopedStats.topicMastery;
+
   const masteryCard = el(
     'div',
     { className: 'topic-bars' },
     el('div', { className: 'mono-label' }, tr('weakestFirst')),
-    stats.topicMastery.length === 0
+    filteredMastery.length === 0
       ? el('div', { className: 'footer-hint-text' }, tr('noStatsYet'))
-      : stats.topicMastery.map((tItem) => el(
+      : filteredMastery.map((tItem) => el(
           'div',
           { className: 'topic-row' },
           el(
@@ -1318,12 +1566,12 @@ function renderStatsView() {
         ))
   );
 
-  const recentCard = stats.recentAttempts.length > 0
+  const recentCard = scopedStats.recentAttempts.length > 0
     ? el(
         'div',
         { className: 'topic-bars' },
         el('div', { className: 'mono-label' }, tr('recentRuns')),
-        stats.recentAttempts.map((att) => el(
+        scopedStats.recentAttempts.map((att) => el(
           'div',
           { className: 'player-header' },
           el('span', {}, `${att.quizTitle} (${att.mode})`),
@@ -1335,14 +1583,44 @@ function renderStatsView() {
   return el(
     'div',
     { className: 'stage-wide' },
-    el('div', { className: 'view-title' }, tr('statsHeader')),
+    el(
+      'div',
+      { className: 'view-header' },
+      el('div', { className: 'view-title' }, tr('statsHeader')),
+      activeSpaceObj && el(
+        'span',
+        { className: 'pill' },
+        el('span', { className: 'space-dot', style: { backgroundColor: activeSpaceObj.color } }),
+        tr('spaceScopeHint', { space: displaySpaceName(activeSpaceObj) })
+      )
+    ),
+    renderSpaceScopeBar(uiState.snapshot),
+    renderSpaceEditorInline(),
+    subjectList.length > 1 && el(
+      'div',
+      { className: 'filter-pills' },
+      el('button', {
+        type: 'button',
+        className: `filter-pill${!activeSubj ? ' active' : ''}`,
+        onClick: () => { uiState.statsSubjectFilter = null; render(); }
+      }, tr('allFilter')),
+      subjectList.map((subj) => el(
+        'button',
+        {
+          type: 'button',
+          className: `filter-pill${activeSubj === subj ? ' active' : ''}`,
+          onClick: () => { uiState.statsSubjectFilter = subj; render(); }
+        },
+        subj
+      ))
+    ),
     el(
       'div',
       { className: 'kpi-grid' },
-      el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, stats.totalQuizzes), el('div', { className: 'kpi-label' }, tr('kpiQuizzes'))),
-      el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, stats.totalAttempts), el('div', { className: 'kpi-label' }, tr('kpiCompleted'))),
-      el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, `${stats.overallAccuracyPct}%`), el('div', { className: 'kpi-label' }, tr('kpiAccuracy'))),
-      el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, `${stats.bestStreak}x`), el('div', { className: 'kpi-label' }, tr('kpiStreak')))
+      el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, scopedStats.totalQuizzes), el('div', { className: 'kpi-label' }, tr('kpiQuizzes'))),
+      el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, scopedStats.totalAttempts), el('div', { className: 'kpi-label' }, tr('kpiCompleted'))),
+      el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, `${scopedStats.overallAccuracyPct}%`), el('div', { className: 'kpi-label' }, tr('kpiAccuracy'))),
+      el('div', { className: 'kpi-card' }, el('div', { className: 'kpi-value' }, `${scopedStats.bestStreak}x`), el('div', { className: 'kpi-label' }, tr('kpiStreak')))
     ),
     recentCard ? el('div', { className: 'split-bento' }, masteryCard, recentCard) : masteryCard
   );
@@ -1393,6 +1671,12 @@ function updateJsonPreviewBox(previewEl, rawText) {
 
 function renderCreateView() {
   const f = uiState.formDraft;
+  const spaces = getSpaces(uiState.snapshot);
+  const selectedSpaceId = f.spaceId && spaces.some((s) => s.id === f.spaceId)
+    ? f.spaceId
+    : (uiState.activeSpaceId !== 'all' && spaces.some((s) => s.id === uiState.activeSpaceId)
+        ? uiState.activeSpaceId
+        : DEFAULT_SPACE_ID);
   const sampleJson = JSON.stringify(tr('sampleQuiz'), null, 2);
   const jsonPreviewEl = el('div', { className: 'builder-card' });
   updateJsonPreviewBox(jsonPreviewEl, uiState.jsonDraft);
@@ -1400,6 +1684,7 @@ function renderCreateView() {
   const submitFormQuiz = async () => {
     try {
       const payload = {
+        spaceId: selectedSpaceId,
         title: f.title.trim(),
         subject: f.subject.trim() || tr('defaultSubject'),
         description: f.description.trim(),
@@ -1522,8 +1807,15 @@ function renderCreateView() {
               el('div', { className: 'mono-label' }, tr('builderMetaTitle')),
               el('label', { className: 'field-label' }, tr('fieldTitle'),
                 el('input', { className: 'text-input', placeholder: tr('placeholderTitle'), value: f.title, onInput: (e) => { f.title = e.target.value; } })),
-              el('label', { className: 'field-label' }, tr('fieldSubject'),
-                el('input', { className: 'text-input', placeholder: tr('placeholderSubject'), value: f.subject, onInput: (e) => { f.subject = e.target.value; } })),
+              el(
+                'div',
+                { className: 'builder-split-2' },
+                el('label', { className: 'field-label' }, tr('fieldSubject'),
+                  el('input', { className: 'text-input', placeholder: tr('placeholderSubject'), value: f.subject, onInput: (e) => { f.subject = e.target.value; } })),
+                el('label', { className: 'field-label' }, tr('fieldSpace'),
+                  el('select', { className: 'select-input', value: selectedSpaceId, onChange: (e) => { f.spaceId = e.target.value; } },
+                    spaces.map((sp) => el('option', { value: sp.id, selected: sp.id === selectedSpaceId }, displaySpaceName(sp)))))
+              ),
               el('label', { className: 'field-label' }, tr('fieldDesc'),
                 el('textarea', { className: 'textarea-input', rows: '2', placeholder: tr('placeholderDesc'), value: f.description, onInput: (e) => { f.description = e.target.value; } })),
               el(
@@ -1672,6 +1964,11 @@ function renderCreateView() {
 
 function renderStudioSidebar(snap) {
   const { activeQuiz, library } = snap;
+  const spaces = getSpaces(snap);
+  const filteredLibrary = uiState.activeSpaceId === 'all'
+    ? library
+    : library.filter((item) => item.spaceId === uiState.activeSpaceId);
+
   return el(
     'aside',
     { className: 'studio-sidebar' },
@@ -1710,13 +2007,113 @@ function renderStudioSidebar(snap) {
         label
       ))
     ),
+    el(
+      'div',
+      { className: 'sidebar-list-head' },
+      el('span', { className: 'mono-label' }, tr('spacesLabel')),
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'icon-btn xs ghost',
+          title: tr('newSpace'),
+          'aria-label': tr('newSpace'),
+          onClick: openCreateSpaceForm
+        },
+        svgIcon('plus', 12)
+      )
+    ),
+    renderSpaceEditorInline(),
+    el(
+      'div',
+      { className: 'sidebar-spaces' },
+      el(
+        'div',
+        { className: 'space-row' },
+        el(
+          'button',
+          {
+            type: 'button',
+            className: `space-item${uiState.activeSpaceId === 'all' ? ' active' : ''}`,
+            onClick: () => setActiveSpace('all')
+          },
+          svgIcon('layers', 12),
+          el('span', { className: 'space-item-name' }, tr('allSpaces')),
+          el('span', { className: 'space-item-count' }, String(library.length))
+        )
+      ),
+      spaces.map((sp) => {
+        const isConfirmDelete = uiState.pendingDeleteSpaceId === sp.id;
+        return el(
+          'div',
+          { className: 'space-row' },
+          el(
+            'button',
+            {
+              type: 'button',
+              className: `space-item${uiState.activeSpaceId === sp.id ? ' active' : ''}`,
+              onClick: () => setActiveSpace(sp.id)
+            },
+            el('span', { className: 'space-dot', style: { backgroundColor: sp.color } }),
+            el('span', { className: 'space-item-name' }, displaySpaceName(sp)),
+            el('span', { className: 'space-item-count' }, String(sp.quizCount ?? 0))
+          ),
+          !sp.isDefault && el(
+            'div',
+            { className: 'space-row-actions' },
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'icon-btn xs ghost',
+                title: tr('editSpace'),
+                'aria-label': tr('editSpace'),
+                onClick: () => openEditSpaceForm(sp)
+              },
+              svgIcon('edit', 11)
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: `icon-btn xs ${isConfirmDelete ? 'danger' : 'ghost'}`,
+                title: isConfirmDelete ? tr('confirmDelete') : tr('deleteTitle'),
+                'aria-label': tr('deleteTitle'),
+                onClick: async () => {
+                  if (!isConfirmDelete) {
+                    uiState.pendingDeleteSpaceId = sp.id;
+                    render();
+                    setTimeout(() => {
+                      if (uiState.pendingDeleteSpaceId === sp.id) {
+                        uiState.pendingDeleteSpaceId = null;
+                        render();
+                      }
+                    }, 3000);
+                    return;
+                  }
+                  try {
+                    uiState.pendingDeleteSpaceId = null;
+                    const snapRes = await callServerTool('quiz_app_delete_space', { spaceId: sp.id });
+                    if (snapRes && Array.isArray(snapRes.library)) ingestSnapshot(snapRes, { resetViewFlags: false });
+                    showToast(tr('spaceDeleted'));
+                  } catch (err) {
+                    showToast(err.message, true);
+                  }
+                }
+              },
+              svgIcon('trash', 11)
+            )
+          )
+        );
+      })
+    ),
     el('div', { className: 'sidebar-list-head mono-label' }, tr('savedQuizzes')),
     el(
       'div',
       { className: 'sidebar-quiz-list' },
-      library.length === 0
-        ? el('div', { className: 'footer-hint-text', style: { padding: '6px 4px' } }, tr('notAttempted'))
-        : library.map((item) => el(
+      filteredLibrary.length === 0
+        ? el('div', { className: 'footer-hint-text', style: { padding: '6px 4px' } }, library.length === 0 ? tr('notAttempted') : tr('emptySpaceLibrary'))
+        : filteredLibrary.map((item) => el(
             'button',
             {
               type: 'button',
@@ -1802,6 +2199,7 @@ function renderQuestionMapRail(snap) {
 }
 
 function renderPaneTopbar(snap) {
+  const spaces = getSpaces(snap);
   return el(
     'header',
     { className: 'pane-topbar' },
@@ -1828,6 +2226,17 @@ function renderPaneTopbar(snap) {
     el(
       'div',
       { className: 'player-tools' },
+      spaces.length > 1 && el(
+        'select',
+        {
+          className: 'space-select-sm',
+          'aria-label': tr('spacesLabel'),
+          value: uiState.activeSpaceId,
+          onChange: (e) => setActiveSpace(e.target.value)
+        },
+        el('option', { value: 'all', selected: uiState.activeSpaceId === 'all' }, tr('allSpaces')),
+        spaces.map((sp) => el('option', { value: sp.id, selected: uiState.activeSpaceId === sp.id }, displaySpaceName(sp)))
+      ),
       renderLocaleButton(),
       uiState.activeView === 'play' && snap.activeQuiz && el(
         'button',

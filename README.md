@@ -7,7 +7,7 @@
 **A modular, surface-adaptive MCP App quiz engine & study studio for Antigravity.**  
 Stop regenerating throwaway HTML widgets — supply structured quiz JSON once and play anywhere: inline in chat, in the side pane, or in a full-page studio tab.
 
-[![Version](https://img.shields.io/badge/version-0.2.2-2563EB?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-2563EB?style=flat-square)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![MCP Apps](https://img.shields.io/badge/MCP%20Apps-SEP--1865-0F172A?style=flat-square)](https://github.com/modelcontextprotocol/ext-apps)
@@ -40,6 +40,7 @@ When practicing concepts with an AI assistant, regenerating single-use HTML file
 - **3 Question Types** — Single-choice (`mcq`), True/False (`true_false`), and Multi-select (`multi_select`) with canonical option-shuffling support.
 - **Practice & Exam Modes** — Switch between instant-feedback **Practice** (with streaks, hints, and per-question explanations) and timed **Exam** (free navigation, question flagging, and end-of-session grading).
 - **Syntax-Highlighted Code Snippets** — Safe DOM-based tokenizer supporting JavaScript, TypeScript, Python, Java, SQL, Bash, and more — complete with line numbers, one-click Copy, and inline `` `code` `` pills.
+- **Spaces / Collections & Scoped Analytics** — Organize quizzes into separate custom Spaces (e.g., *Exam Prep*, *Daily Study*, *Interview*) with isolated KPIs, topic mastery rankings, and session history per Space.
 - **Topic Mastery & Remedial Drills** — Tracks per-topic accuracy across runs, ranks weakest topics first, and lets you launch a **Retry Missed** session targeting only wrong or skipped questions.
 - **Bilingual UI + Language-Adaptive Content** — Ships with an English default UI, host locale auto-detection, and a live **`EN / ID`** toggle, while AI-generated questions automatically match your conversation language.
 - **Built-in Quiz Builder** — Create new quizzes via a structured **Form Builder** or **JSON Importer** directly inside Quiz Studio.
@@ -188,13 +189,15 @@ Because `mcp_config.json` uses `${PLUGIN_ROOT}` and `${PLUGIN_DATA}`, the instal
 | --- | --- | --- | --- |
 | `quiz_present` | Model | Inline Chat | Create/open a quiz directly inside the conversation. |
 | `open_quiz_studio` | Model | Side Pane / Global Tab | Open Quiz Studio (`play`, `library`, `stats`, `create`) or launch timed exams. |
-| `quiz_list` | Model | — | List saved quizzes, best/last scores, and weak topics. |
+| `quiz_list` | Model | — | List saved quizzes, spaces, best/last scores, and weak topics (filterable by `space` / `subject`). |
+| `quiz_spaces` | Model | — | List quiz spaces or create a new space (`action: "list" \| "create"`). |
 | `quiz_get_review` | Model | — | Return missed and flagged questions from the latest attempt for AI coaching. |
-| `quiz_app_bootstrap` | App-only | Iframe UI | Fetch active quiz, attempt, library, and mastery stats. |
+| `quiz_app_bootstrap` | App-only | Iframe UI | Fetch active quiz, attempt, spaces, library, and scoped mastery stats. |
 | `quiz_app_select` | App-only | Iframe UI | Switch quizzes or launch fresh, shuffled, or remedial wrong-only attempts. |
 | `quiz_app_save_attempt` | App-only | Iframe UI | Persist answers, flags, hints, and completion state atomically. |
 | `quiz_app_create_quiz` | App-only | Iframe UI | Save a quiz built via the Studio Form Builder or JSON Importer. |
 | `quiz_app_delete_quiz` | App-only | Iframe UI | Delete a quiz and its attempts from the library. |
+| `quiz_app_create_space` / `update_space` / `delete_space` / `move_quiz` | App-only | Iframe UI | Create, rename/recolor, and delete custom spaces, or move quizzes between spaces. |
 
 </details>
 

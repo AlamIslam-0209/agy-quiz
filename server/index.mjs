@@ -75,6 +75,8 @@ const QuestionInputSchema = z.object({
 
 const QuizInputFields = {
   quizId: z.string().optional().describe('Existing saved quiz ID to open or update.'),
+  spaceId: z.string().optional().describe('Target space ID to organize this quiz under.'),
+  space: z.string().optional().describe('Space name (e.g. "Exam Prep", "Daily Study"). Reuses or creates the space automatically.'),
   title: z.string().optional().describe('Quiz title (required when supplying new questions).'),
   subject: z.string().optional().describe('Topic or category label, e.g. "TypeScript" or "SQL".'),
   description: z.string().optional().describe('Short summary of what this quiz covers.'),
@@ -96,7 +98,7 @@ export function createQuizMcpServer({
   const store = createQuizStore(dataDir);
 
   const server = new McpServer(
-    { name: 'agy-quiz', version: '0.2.2' },
+    { name: 'agy-quiz', version: '0.3.0' },
     { capabilities: { resources: {}, tools: {} } }
   );
 
@@ -129,6 +131,8 @@ export function createQuizMcpServer({
       return store.createQuiz(
         {
           id: args.quizId,
+          spaceId: args.spaceId,
+          space: args.space,
           title: args.title || (args.subject ? `${args.subject} Quiz` : 'Interactive Quiz'),
           subject: args.subject || 'General',
           description: args.description || '',
@@ -215,14 +219,16 @@ export function createQuizMcpServer({
     'quiz_list',
     {
       title: 'List Saved Quizzes',
-      description: 'List saved quizzes, best/last scores, and weak topics across the library.',
+      description: 'List saved quizzes, spaces, best/last scores, and weak topics (optionally scoped to a specific space or subject).',
       inputSchema: {
+        spaceId: z.string().optional().describe('Optional space ID filter.'),
+        space: z.string().optional().describe('Optional space name filter.'),
         subject: z.string().optional().describe('Optional subject filter.'),
         limit: z.number().int().min(1).max(100).optional()
       }
     },
-    async ({ subject, limit } = {}) => {
-      const summary = store.listQuizzes({ subject, limit });
+    async ({ spaceId, space, subject, limit } = {}) => {
+      const summary = store.listQuizzes({ spaceId, space, subject, limit });
       return {
         content: [
           {
@@ -231,6 +237,34 @@ export function createQuizMcpServer({
           }
         ],
         structuredContent: summary
+      };
+    }
+  );
+
+  server.registerTool(
+    'quiz_spaces',
+    {
+      title: 'Manage Quiz Spaces',
+      description: 'List quiz spaces (with per-space quiz counts and accuracy) or create a new space to separate exam prep, daily study, or projects.',
+      inputSchema: {
+        action: z.enum(['list', 'create']).optional().describe('Action: list (default) or create.'),
+        name: z.string().optional().describe('Space name when action is create.'),
+        color: z.string().optional().describe('Optional hex accent color (#RRGGBB).'),
+        description: z.string().optional().describe('Optional short description.')
+      }
+    },
+    async ({ action = 'list', name, color, description } = {}) => {
+      if (action === 'create') {
+        const result = store.createSpace({ name, color, description });
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ createdSpace: result.createdSpace, spaces: result.spaces }, null, 2) }],
+          structuredContent: { createdSpace: result.createdSpace, spaces: result.spaces }
+        };
+      }
+      const spaces = store.listSpaces();
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ spaces }, null, 2) }],
+        structuredContent: { spaces }
       };
     }
   );
@@ -331,6 +365,8 @@ export function createQuizMcpServer({
       title: 'Create Quiz from UI',
       description: 'Save a newly created or imported quiz from Quiz Studio.',
       inputSchema: {
+        spaceId: z.string().optional(),
+        space: z.string().optional(),
         title: z.string(),
         subject: z.string().optional(),
         description: z.string().optional(),
@@ -346,6 +382,8 @@ export function createQuizMcpServer({
     async (args) => {
       const snapshot = store.createQuiz(
         {
+          spaceId: args.spaceId,
+          space: args.space,
           title: args.title,
           subject: args.subject || 'General',
           description: args.description || '',
@@ -377,6 +415,88 @@ export function createQuizMcpServer({
     },
     async ({ quizId }) => {
       const snapshot = store.deleteQuiz(quizId);
+      return {
+        content: [{ type: 'text', text: 'OK' }],
+        structuredContent: snapshot
+      };
+    }
+  );
+
+  server.registerTool(
+    'quiz_app_create_space',
+    {
+      title: 'Create Space from UI',
+      description: 'Create a new space/collection in Quiz Studio.',
+      inputSchema: {
+        name: z.string(),
+        color: z.string().optional(),
+        description: z.string().optional()
+      },
+      _meta: APP_ONLY_META
+    },
+    async (args) => {
+      const result = store.createSpace(args);
+      return {
+        content: [{ type: 'text', text: 'OK' }],
+        structuredContent: result
+      };
+    }
+  );
+
+  server.registerTool(
+    'quiz_app_update_space',
+    {
+      title: 'Update Space from UI',
+      description: 'Rename or recolor a space in Quiz Studio.',
+      inputSchema: {
+        spaceId: z.string(),
+        name: z.string().optional(),
+        color: z.string().optional(),
+        description: z.string().optional()
+      },
+      _meta: APP_ONLY_META
+    },
+    async ({ spaceId, name, color, description }) => {
+      const snapshot = store.updateSpace(spaceId, { name, color, description });
+      return {
+        content: [{ type: 'text', text: 'OK' }],
+        structuredContent: snapshot
+      };
+    }
+  );
+
+  server.registerTool(
+    'quiz_app_delete_space',
+    {
+      title: 'Delete Space from UI',
+      description: 'Delete a custom space and reassign its quizzes to General.',
+      inputSchema: {
+        spaceId: z.string()
+      },
+      _meta: APP_ONLY_META
+    },
+    async ({ spaceId }) => {
+      const snapshot = store.deleteSpace(spaceId);
+      return {
+        content: [{ type: 'text', text: 'OK' }],
+        structuredContent: snapshot
+      };
+    }
+  );
+
+  server.registerTool(
+    'quiz_app_move_quiz',
+    {
+      title: 'Move Quiz to Space from UI',
+      description: 'Reassign a quiz to another space/collection.',
+      inputSchema: {
+        quizId: z.string(),
+        spaceId: z.string()
+      },
+      _meta: APP_ONLY_META
+    },
+    async ({ quizId, spaceId }) => {
+      const snapshot = store.moveQuiz(quizId, spaceId);
       return {
         content: [{ type: 'text', text: 'OK' }],
         structuredContent: snapshot

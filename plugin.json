@@ -1,7 +1,7 @@
 {
   "name": "agy-quiz",
   "displayName": "Antigravity Quiz",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Modular interactive quiz engine & Quiz Studio with inline chat mode, full-tab studio, practice/exam modes, syntax-highlighted code blocks, and topic mastery tracking.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

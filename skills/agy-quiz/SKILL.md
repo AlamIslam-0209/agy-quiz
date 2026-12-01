@@ -19,8 +19,9 @@ Use this skill whenever the user requests an interactive quiz, practice drill, m
 2. **New Tab / Side Pane / Full View (`open_quiz_studio`)**
    - Use when the user asks to open a quiz in a new tab, side pane, full screen, or Quiz Studio, or when launching timed exam simulations (`mode: "exam"`, `timeLimitSec`), browsing saved quizzes, viewing mastery analytics, or building quizzes manually.
    - All arguments to `open_quiz_studio` are optional (`{}` opens the studio cleanly).
-3. **History & Mistake Review (`quiz_list`, `quiz_get_review`)**
-   - Call `quiz_list` to inspect saved quizzes and `weakTopics`.
+3. **Spaces, History & Mistake Review (`quiz_spaces`, `quiz_list`, `quiz_get_review`)**
+   - Call `quiz_spaces` to list existing Spaces (e.g., *Exam Prep*, *Daily Study*) or create a new Space.
+   - Call `quiz_list` (optionally filtered by `space` or `spaceId`) to inspect saved quizzes and scoped `weakTopics`.
    - Call `quiz_get_review` with the explicit `quizId` from the current chat (never omit `quizId` when reviewing a specific conversation's quiz) to retrieve missed or flagged questions from the latest attempt.
    - When reopening or continuing a quiz in the current chat, **always pass its exact `quizId`** (returned by `quiz_present` or `quiz_list`) so the conversation stays bound to its own quiz rather than falling back to another chat's active quiz.
 
@@ -30,6 +31,7 @@ Pass structured JSON with these fields to `quiz_present` or `open_quiz_studio`:
 
 - `title` (string): Concise quiz title, e.g. `"JavaScript Array Immutability"`.
 - `subject` (string): Broad category or topic group, e.g. `"JavaScript"`, `"SQL"`, `"Algorithms"`.
+- `space` / `spaceId` (string, optional): Place the quiz into a dedicated Space/Collection (e.g. `"Exam Prep"`, `"Daily Study"`). Passing a `space` name reuses an existing Space or creates one automatically; defaults to `"General"`.
 - `description` (string, optional): One-sentence overview of what the quiz covers.
 - `difficulty` (`"easy" | "medium" | "hard"`, optional): Target difficulty level.
 - `mode` (`"practice" | "exam"`, optional):

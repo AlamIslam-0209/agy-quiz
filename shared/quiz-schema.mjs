@@ -3,6 +3,39 @@ const randomUUID = () => globalThis.crypto.randomUUID();
 export const QUESTION_TYPES = ['mcq', 'true_false', 'multi_select'];
 export const QUIZ_MODES = ['practice', 'exam'];
 export const DIFFICULTIES = ['easy', 'medium', 'hard'];
+export const DEFAULT_SPACE_ID = 'space_general';
+export const SPACE_COLORS = ['#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#F43F5E', '#0891B2', '#64748B'];
+
+/**
+ * Normalize and validate a Space / Collection payload.
+ * @param {Record<string, any>} raw
+ */
+export function normalizeSpaceInput(raw) {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Space payload must be an object.');
+  }
+
+  const name = String(raw.name ?? '').trim().slice(0, 48);
+  if (!name) {
+    throw new Error('Space name is required.');
+  }
+
+  const rawColor = String(raw.color ?? '').trim();
+  const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : SPACE_COLORS[0];
+  const description = String(raw.description ?? '').trim().slice(0, 160);
+  const now = new Date().toISOString();
+  const id = String(raw.id || '').trim() || `space_${randomUUID().slice(0, 8)}`;
+
+  return {
+    id,
+    name,
+    color,
+    description,
+    isDefault: Boolean(raw.isDefault),
+    createdAt: raw.createdAt || now,
+    updatedAt: raw.updatedAt || now
+  };
+}
 
 /**
  * Fisher-Yates shuffle returning a new array.
@@ -136,6 +169,7 @@ export function normalizeQuizInput(raw) {
 
   const now = new Date().toISOString();
   const id = String(raw.id || '').trim() || `quiz_${randomUUID().slice(0, 8)}`;
+  const spaceId = String(raw.spaceId || DEFAULT_SPACE_ID).trim() || DEFAULT_SPACE_ID;
   const subject = String(raw.subject || 'General').trim() || 'General';
   const description = String(raw.description || '').trim();
   const rawDifficulty = String(raw.difficulty || 'medium').trim().toLowerCase();
@@ -147,6 +181,7 @@ export function normalizeQuizInput(raw) {
 
   return {
     id,
+    spaceId,
     title,
     subject,
     description,

@@ -4,6 +4,13 @@ All notable changes to **Antigravity Quiz (`agy-quiz`)** are documented in this 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-02
+
+### Added
+- **Spaces / Collections & Scoped Analytics**: Organize quizzes into dedicated Spaces (e.g., *Exam Prep*, *Daily Study*, *Interview*) with color-coded dots, inline create/edit/delete controls, 1-click quiz moving, and completely **isolated KPIs, topic mastery, and recent runs per Space** (`statsBySpace`).
+- **New MCP Tools**: Added `quiz_spaces` (list/create spaces from chat) and app-only tools `quiz_app_create_space`, `quiz_app_update_space`, `quiz_app_delete_space`, and `quiz_app_move_quiz`, plus `space` / `spaceId` parameters on `quiz_present`, `open_quiz_studio`, and `quiz_list`.
+- **Automatic v1 → v2 Store Migration**: Existing `store.json` files migrate non-destructively with a default `General` space (`space_general`), preserving all saved quizzes and attempt history.
+
 ## [0.2.2] - 2026-12-02
 
 ### Fixed

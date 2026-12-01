@@ -227,3 +227,72 @@ test('store: strict snapshot & preserveActive prevent cross-chat quiz leakage', 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('store: spaces isolate library and analytics per space and migrate v1 stores safely', () => {
+  const dir = makeTempDir();
+  try {
+    const store = createQuizStore(dir);
+    const initial = store.getSnapshot();
+    assert.equal(initial.spaces.length, 1);
+    assert.equal(initial.spaces[0].id, 'space_general');
+
+    const examQuizSnap = store.createQuiz({
+      title: 'Midterm Mock',
+      subject: 'Databases',
+      space: 'Exam Prep',
+      questions: [
+        {
+          topic: 'Transactions',
+          question: 'Which property ensures all-or-nothing execution?',
+          options: ['Atomicity', 'Isolation', 'Durability'],
+          answer: 0
+        }
+      ]
+    });
+    const examQuiz = examQuizSnap.activeQuiz;
+    const examAttempt = examQuizSnap.activeAttempt;
+    examAttempt.answers[examQuiz.questions[0].id] = 1; // 0% accuracy in Exam Prep
+    examAttempt.completedAt = new Date().toISOString();
+    store.saveAttempt(examQuiz.id, examAttempt);
+
+    const studyQuizSnap = store.createQuiz({
+      title: 'Daily Hooks Drill',
+      subject: 'React',
+      space: 'Daily Study',
+      questions: [
+        {
+          topic: 'Hooks',
+          question: 'Hooks can be called conditionally inside loops.',
+          type: 'true_false',
+          answer: false
+        }
+      ]
+    });
+    const studyQuiz = studyQuizSnap.activeQuiz;
+    const studyAttempt = studyQuizSnap.activeAttempt;
+    studyAttempt.answers[studyQuiz.questions[0].id] = 1; // 100% accuracy in Daily Study
+    studyAttempt.completedAt = new Date().toISOString();
+    const afterStudy = store.saveAttempt(studyQuiz.id, studyAttempt);
+
+    const examSpace = afterStudy.spaces.find((s) => s.name === 'Exam Prep');
+    const studySpace = afterStudy.spaces.find((s) => s.name === 'Daily Study');
+    assert.ok(examSpace);
+    assert.ok(studySpace);
+
+    // Stats are completely isolated per space
+    assert.equal(afterStudy.statsBySpace[examSpace.id].overallAccuracyPct, 0);
+    assert.equal(afterStudy.statsBySpace[examSpace.id].weakTopics[0].topic, 'Transactions');
+    assert.equal(afterStudy.statsBySpace[studySpace.id].overallAccuracyPct, 100);
+    assert.equal(afterStudy.statsBySpace[studySpace.id].weakTopics.length, 0);
+
+    // Move quiz & delete space safely reassigns quizzes to space_general
+    const moved = store.moveQuiz(studyQuiz.id, examSpace.id);
+    assert.equal(moved.activeQuiz.spaceId, examSpace.id);
+    const afterDeleteSpace = store.deleteSpace(examSpace.id);
+    assert.equal(afterDeleteSpace.spaces.some((s) => s.id === examSpace.id), false);
+    assert.equal(afterDeleteSpace.library.every((q) => q.spaceId === 'space_general'), true);
+    assert.throws(() => store.deleteSpace('space_general'), /cannot be deleted/i);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -139,6 +139,33 @@ test('mcp server: exposes inline + studio tools, serves ui resource, and handles
     });
     assert.equal(bootMissing.structuredContent.notFound, true);
     assert.equal(bootMissing.structuredContent.activeQuiz, null);
+
+    // Spaces tools: create, list, filter, move, and delete
+    const createdSpace = await client.callTool({
+      name: 'quiz_spaces',
+      arguments: { action: 'create', name: 'Exam Prep', color: '#10B981' }
+    });
+    const examSpace = createdSpace.structuredContent.createdSpace;
+    assert.equal(examSpace.name, 'Exam Prep');
+
+    await client.callTool({
+      name: 'quiz_app_move_quiz',
+      arguments: { quizId: quiz.id, spaceId: examSpace.id }
+    });
+
+    const filteredList = await client.callTool({
+      name: 'quiz_list',
+      arguments: { space: 'Exam Prep' }
+    });
+    assert.equal(filteredList.structuredContent.quizzes.length, 1);
+    assert.equal(filteredList.structuredContent.quizzes[0].id, quiz.id);
+    assert.equal(filteredList.structuredContent.overallAccuracyPct, 0);
+
+    const afterSpaceDelete = await client.callTool({
+      name: 'quiz_app_delete_space',
+      arguments: { spaceId: examSpace.id }
+    });
+    assert.equal(afterSpaceDelete.structuredContent.library.find((q) => q.id === quiz.id).spaceId, 'space_general');
   } finally {
     await client.close();
     await server.close();
