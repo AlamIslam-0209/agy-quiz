@@ -21,7 +21,8 @@ Use this skill whenever the user requests an interactive quiz, practice drill, m
    - All arguments to `open_quiz_studio` are optional (`{}` opens the studio cleanly).
 3. **History & Mistake Review (`quiz_list`, `quiz_get_review`)**
    - Call `quiz_list` to inspect saved quizzes and `weakTopics`.
-   - Call `quiz_get_review` to retrieve missed or flagged questions from the latest attempt so you can explain mistakes or generate a targeted follow-up drill.
+   - Call `quiz_get_review` with the explicit `quizId` from the current chat (never omit `quizId` when reviewing a specific conversation's quiz) to retrieve missed or flagged questions from the latest attempt.
+   - When reopening or continuing a quiz in the current chat, **always pass its exact `quizId`** (returned by `quiz_present` or `quiz_list`) so the conversation stays bound to its own quiz rather than falling back to another chat's active quiz.
 
 ## Quiz Payload Schema
 

@@ -96,6 +96,49 @@ test('mcp server: exposes inline + studio tools, serves ui resource, and handles
     });
     assert.equal(reviewCall.structuredContent.missedQuestions.length, 1);
     assert.equal(reviewCall.structuredContent.evaluation.accuracyPct, 0);
+    assert.equal(presentCall.structuredContent.pinnedQuizId, quiz.id);
+
+    // Simulate a second chat launching a different quiz (Chapter 2)
+    const ch2Call = await client.callTool({
+      name: 'quiz_present',
+      arguments: {
+        title: 'Chapter 2 Quiz',
+        subject: 'Topic B',
+        questions: [
+          {
+            type: 'true_false',
+            topic: 'B',
+            question: 'True or false?',
+            answer: true
+          }
+        ]
+      }
+    });
+    assert.equal(ch2Call.structuredContent.pinnedQuizId, ch2Call.structuredContent.activeQuiz.id);
+
+    // Bootstrapping Chat 1's pinned quizId strictly must still return Chat 1's quiz, not Chapter 2
+    const bootCh1 = await client.callTool({
+      name: 'quiz_app_bootstrap',
+      arguments: { quizId: quiz.id, strict: true }
+    });
+    assert.equal(bootCh1.structuredContent.notFound, false);
+    assert.equal(bootCh1.structuredContent.activeQuiz.id, quiz.id);
+
+    // Title-based strict lookup also resolves Chapter 1 accurately
+    const bootByTitle = await client.callTool({
+      name: 'quiz_app_bootstrap',
+      arguments: { title: 'Networking Basics', strict: true }
+    });
+    assert.equal(bootByTitle.structuredContent.notFound, false);
+    assert.equal(bootByTitle.structuredContent.activeQuiz.id, quiz.id);
+
+    // Deleted/unknown quizId in strict mode returns notFound instead of Chapter 2
+    const bootMissing = await client.callTool({
+      name: 'quiz_app_bootstrap',
+      arguments: { quizId: 'deleted_quiz_id', strict: true }
+    });
+    assert.equal(bootMissing.structuredContent.notFound, true);
+    assert.equal(bootMissing.structuredContent.activeQuiz, null);
   } finally {
     await client.close();
     await server.close();

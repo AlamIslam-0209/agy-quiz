@@ -7,7 +7,7 @@
 **A modular, surface-adaptive MCP App quiz engine & study studio for Antigravity.**  
 Stop regenerating throwaway HTML widgets — supply structured quiz JSON once and play anywhere: inline in chat, in the side pane, or in a full-page studio tab.
 
-[![Version](https://img.shields.io/badge/version-0.2.1-2563EB?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.2-2563EB?style=flat-square)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![MCP Apps](https://img.shields.io/badge/MCP%20Apps-SEP--1865-0F172A?style=flat-square)](https://github.com/modelcontextprotocol/ext-apps)

@@ -20,6 +20,11 @@ const uiState = {
   snapshot: null,
   surfaceHint: null, // 'inline' | 'tab'
   activeView: 'play', // 'play' | 'library' | 'stats' | 'create'
+  boundQuizId: null,
+  hasToolResult: false,
+  pendingToolInput: null,
+  bootstrapSeq: 0,
+  dirtyLocalAttempt: false,
   showSummary: false,
   showHint: false,
   showInlineLibrary: false,
@@ -169,9 +174,41 @@ function applyHostContext(ctx) {
   }
 }
 
-const app = new App({ name: 'Antigravity Quiz Studio', version: '0.2.1' }, {});
+const app = new App({ name: 'Antigravity Quiz Studio', version: '0.2.2' }, {});
 
-app.ontoolinput = () => {
+async function syncBoundQuizState(quizId, seq) {
+  if (!quizId) return;
+  try {
+    const fresh = await callServerTool('quiz_app_bootstrap', { quizId, strict: true });
+    if (seq !== uiState.bootstrapSeq || !fresh) return;
+    if (fresh.notFound || fresh.activeQuiz?.id !== quizId) {
+      if (uiState.snapshot && Array.isArray(fresh.library)) {
+        uiState.snapshot.library = fresh.library;
+        uiState.snapshot.stats = fresh.stats;
+        render();
+      }
+      return;
+    }
+    if (!uiState.dirtyLocalAttempt) {
+      ingestSnapshot(fresh, { resetViewFlags: false });
+    } else if (uiState.snapshot) {
+      uiState.snapshot.library = fresh.library;
+      uiState.snapshot.stats = fresh.stats;
+      render();
+    }
+  } catch {
+    // Keep trajectory snapshot if background hydration fails
+  }
+}
+
+app.ontoolinput = (params) => {
+  const args = params?.arguments;
+  if (args && typeof args === 'object') {
+    uiState.pendingToolInput = args;
+    if (args.quizId) {
+      uiState.boundQuizId = args.quizId;
+    }
+  }
   if (!uiState.snapshot) {
     render();
   }
@@ -181,13 +218,28 @@ app.ontoolresult = (result) => {
   const sc = result?.structuredContent;
   if (!sc || !Array.isArray(sc.library)) return;
 
+  uiState.hasToolResult = true;
+  uiState.bootstrapSeq += 1;
+  const seq = uiState.bootstrapSeq;
+  uiState.dirtyLocalAttempt = false;
+
   if (sc.surfaceHint === 'inline' || sc.surfaceHint === 'tab') {
     uiState.surfaceHint = sc.surfaceHint;
   }
   if (sc.initialView) {
     uiState.activeView = sc.initialView;
   }
+
+  const targetQuizId = sc.pinnedQuizId || sc.activeQuiz?.id || uiState.boundQuizId || null;
+  if (sc.surfaceHint === 'inline' || sc.pinnedQuizId) {
+    uiState.boundQuizId = targetQuizId;
+  }
+
   ingestSnapshot(sc, { resetViewFlags: true });
+
+  if (targetQuizId) {
+    syncBoundQuizState(targetQuizId, seq);
+  }
 };
 
 app.ontoolcancelled = () => {
@@ -232,7 +284,8 @@ async function flushSave() {
   try {
     const updated = await callServerTool('quiz_app_save_attempt', {
       quizId: uiState.snapshot.activeQuiz.id,
-      attempt: uiState.snapshot.activeAttempt
+      attempt: uiState.snapshot.activeAttempt,
+      preserveActive: computeSurfaceMode() === 'inline'
     });
     if (updated && Array.isArray(updated.library)) {
       uiState.snapshot.library = updated.library;
@@ -286,6 +339,7 @@ function getTimerText(quiz, attempt) {
 function completeCurrentAttempt() {
   const attempt = uiState.snapshot?.activeAttempt;
   if (!attempt || attempt.completedAt) return;
+  uiState.dirtyLocalAttempt = true;
   attempt.completedAt = new Date().toISOString();
   uiState.showSummary = true;
   scheduleSave(true);
@@ -294,6 +348,8 @@ function completeCurrentAttempt() {
 
 async function startQuizSession(quizId, opts = {}) {
   try {
+    uiState.boundQuizId = quizId;
+    uiState.dirtyLocalAttempt = false;
     const snap = await callServerTool('quiz_app_select', { quizId, ...opts });
     if (snap?.activeQuiz) {
       uiState.multiDrafts = {};
@@ -375,6 +431,8 @@ function handleAnswerSelect(q, origIdx) {
   const isPractice = activeAttempt.mode === 'practice';
   const alreadyCommitted = hasAnswerValue(q, activeAttempt.answers[q.id]);
   if (isPractice && alreadyCommitted) return;
+
+  uiState.dirtyLocalAttempt = true;
 
   if (q.type === 'multi_select') {
     const currentList = isPractice
@@ -1948,23 +2006,50 @@ setInterval(() => {
 render();
 
 await app.connect();
-applyHostContext(app.getHostContext());
+const hostCtx = app.getHostContext();
+applyHostContext(hostCtx);
 const caps = app.getHostCapabilities();
 uiState.capabilities = {
   canMessage: Boolean(caps?.message),
   canUpdateContext: Boolean(caps?.updateModelContext)
 };
 
-if (!uiState.snapshot) {
-  try {
-    const snap = await callServerTool('quiz_app_bootstrap', {});
-    if (snap && Array.isArray(snap.library)) {
-      if (!uiState.surfaceHint) uiState.surfaceHint = 'tab';
-      ingestSnapshot(snap, { resetViewFlags: true });
+if (!uiState.snapshot && !uiState.hasToolResult) {
+  const isInlineContainer = uiState.surfaceHint === 'inline' || Boolean(hostCtx?.containerDimensions?.maxHeight);
+  const delayMs = isInlineContainer ? 450 : 150;
+  setTimeout(async () => {
+    if (uiState.hasToolResult || uiState.snapshot) return;
+    const seq = ++uiState.bootstrapSeq;
+    try {
+      if (isInlineContainer) {
+        const lookupId = uiState.boundQuizId || uiState.pendingToolInput?.quizId;
+        const lookupTitle = uiState.pendingToolInput?.title;
+        if (!lookupId && !lookupTitle) return;
+        const snap = await callServerTool('quiz_app_bootstrap', {
+          quizId: lookupId,
+          title: lookupTitle,
+          strict: true
+        });
+        if (uiState.hasToolResult || seq !== uiState.bootstrapSeq) return;
+        if (snap && !snap.notFound && snap.activeQuiz) {
+          uiState.boundQuizId = snap.activeQuiz.id;
+          ingestSnapshot(snap, { resetViewFlags: true });
+        }
+        return;
+      }
+
+      const snap = await callServerTool('quiz_app_bootstrap', {});
+      if (uiState.hasToolResult || seq !== uiState.bootstrapSeq) return;
+      if (snap && Array.isArray(snap.library)) {
+        if (!uiState.surfaceHint) uiState.surfaceHint = 'tab';
+        ingestSnapshot(snap, { resetViewFlags: true });
+      }
+    } catch (err) {
+      if (!uiState.hasToolResult) {
+        showToast(err.message || tr('loadError'), true);
+      }
     }
-  } catch (err) {
-    showToast(err.message || tr('loadError'), true);
-  }
+  }, delayMs);
 } else {
   render();
 }

@@ -198,21 +198,50 @@ export function createQuizStore(dataDir) {
     };
   }
 
-  function buildSnapshot(state, { quizId } = {}) {
+  function buildSnapshot(state, { quizId, title, strict = false } = {}) {
     if (state.quizzes.length === 0) {
       return {
         activeQuiz: null,
         activeAttempt: null,
+        notFound: Boolean(strict && (quizId || title)),
         library: [],
         stats: buildGlobalStats(state)
       };
     }
 
-    const resolvedId = quizId && state.quizzes.some((q) => q.id === quizId)
-      ? quizId
-      : (state.quizzes.some((q) => q.id === state.activeQuizId) ? state.activeQuizId : state.quizzes[0].id);
+    let activeQuiz = null;
+    if (quizId) {
+      activeQuiz = state.quizzes.find((q) => q.id === quizId) || null;
+      if (!activeQuiz && strict) {
+        return {
+          activeQuiz: null,
+          activeAttempt: null,
+          notFound: true,
+          library: buildLibrarySummary(state),
+          stats: buildGlobalStats(state)
+        };
+      }
+    } else if (title && String(title).trim()) {
+      const needle = String(title).trim().toLowerCase();
+      const sorted = [...state.quizzes].sort(
+        (a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0)
+      );
+      activeQuiz = sorted.find((q) => q.title.trim().toLowerCase() === needle) || null;
+      if (!activeQuiz && strict) {
+        return {
+          activeQuiz: null,
+          activeAttempt: null,
+          notFound: true,
+          library: buildLibrarySummary(state),
+          stats: buildGlobalStats(state)
+        };
+      }
+    }
 
-    const activeQuiz = state.quizzes.find((q) => q.id === resolvedId) || state.quizzes[0];
+    if (!activeQuiz) {
+      activeQuiz = state.quizzes.find((q) => q.id === state.activeQuizId) || state.quizzes[0];
+    }
+
     let activeAttempt = findLatestAttempt(state, activeQuiz.id);
 
     if (!activeAttempt) {
@@ -224,15 +253,16 @@ export function createQuizStore(dataDir) {
     return {
       activeQuiz,
       activeAttempt,
+      notFound: false,
       library: buildLibrarySummary(state),
       stats: buildGlobalStats(state)
     };
   }
 
   return {
-    getSnapshot({ quizId } = {}) {
+    getSnapshot({ quizId, title, strict = false } = {}) {
       const state = loadState();
-      return buildSnapshot(state, { quizId });
+      return buildSnapshot(state, { quizId, title, strict });
     },
 
     createQuiz(rawInput, { activate = true, modeOverride } = {}) {
@@ -309,7 +339,7 @@ export function createQuizStore(dataDir) {
       return buildSnapshot(state, { quizId: quiz.id });
     },
 
-    saveAttempt(quizId, attemptPayload) {
+    saveAttempt(quizId, attemptPayload, { updateActive = true } = {}) {
       const state = loadState();
       const quiz = state.quizzes.find((q) => q.id === quizId);
       if (!quiz) {
@@ -348,10 +378,12 @@ export function createQuizStore(dataDir) {
       }
 
       quiz.updatedAt = new Date().toISOString();
-      state.activeQuizId = quiz.id;
+      if (updateActive) {
+        state.activeQuizId = quiz.id;
+      }
       saveState(state);
 
-      return buildSnapshot(state, { quizId: quiz.id });
+      return buildSnapshot(state, { quizId: quiz.id, strict: true });
     },
 
     deleteQuiz(quizId) {

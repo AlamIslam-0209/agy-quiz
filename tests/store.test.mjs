@@ -172,3 +172,58 @@ test('attempt shuffle: optionOrders preserves canonical answer mapping', () => {
   assert.deepEqual([...order].sort((a, b) => a - b), [0, 1, 2, 3]);
   assert.equal(isAnswerCorrect(quiz.questions[0], 2), true);
 });
+
+test('store: strict snapshot & preserveActive prevent cross-chat quiz leakage', () => {
+  const dir = makeTempDir();
+  try {
+    const store = createQuizStore(dir);
+    const ch1 = store.createQuiz({
+      title: 'Chapter 1: Variables',
+      subject: 'Basics',
+      questions: [
+        {
+          topic: 'Variables',
+          question: 'Which keyword declares a block-scoped constant?',
+          options: ['var', 'let', 'const'],
+          answer: 2
+        }
+      ]
+    });
+    const ch1Quiz = ch1.activeQuiz;
+    const ch1Attempt = ch1.activeAttempt;
+
+    const ch2 = store.createQuiz({
+      title: 'Chapter 2: Functions',
+      subject: 'Functions',
+      questions: [
+        {
+          topic: 'Closures',
+          question: 'A closure captures variables from its lexical scope.',
+          type: 'true_false',
+          answer: true
+        }
+      ]
+    });
+    const ch2Quiz = ch2.activeQuiz;
+    assert.equal(store.getSnapshot().activeQuiz.id, ch2Quiz.id);
+
+    // Strict lookup for Chapter 1 still returns Chapter 1 without changing activeQuizId
+    const strictCh1 = store.getSnapshot({ quizId: ch1Quiz.id, strict: true });
+    assert.equal(strictCh1.notFound, false);
+    assert.equal(strictCh1.activeQuiz.id, ch1Quiz.id);
+    assert.equal(store.getSnapshot().activeQuiz.id, ch2Quiz.id);
+
+    // Saving Chapter 1 attempt with updateActive: false preserves activeQuizId === ch2Quiz.id
+    ch1Attempt.answers[ch1Quiz.questions[0].id] = 2;
+    store.saveAttempt(ch1Quiz.id, ch1Attempt, { updateActive: false });
+    assert.equal(store.getSnapshot().activeQuiz.id, ch2Quiz.id);
+    assert.equal(store.getSnapshot({ quizId: ch1Quiz.id, strict: true }).activeAttempt.answers[ch1Quiz.questions[0].id], 2);
+
+    // Missing quizId in strict mode returns notFound instead of silently falling back to Chapter 2
+    const missing = store.getSnapshot({ quizId: 'quiz_does_not_exist', strict: true });
+    assert.equal(missing.notFound, true);
+    assert.equal(missing.activeQuiz, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

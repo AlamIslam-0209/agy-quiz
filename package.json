@@ -1,6 +1,6 @@
 {
   "name": "agy-quiz",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Antigravity Quiz Studio — Modular MCP App plugin for inline chat quizzes and full-tab interactive study",

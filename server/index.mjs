@@ -96,7 +96,7 @@ export function createQuizMcpServer({
   const store = createQuizStore(dataDir);
 
   const server = new McpServer(
-    { name: 'agy-quiz', version: '0.2.1' },
+    { name: 'agy-quiz', version: '0.2.2' },
     { capabilities: { resources: {}, tools: {} } }
   );
 
@@ -173,6 +173,7 @@ export function createQuizMcpServer({
         structuredContent: {
           surfaceHint: 'inline',
           initialView: 'play',
+          pinnedQuizId: q ? q.id : null,
           ...snapshot
         }
       };
@@ -194,6 +195,7 @@ export function createQuizMcpServer({
       const snapshot = resolveSnapshotFromArgs(args);
       const q = snapshot.activeQuiz;
       const initialView = args.view || 'play';
+      const hasExplicitQuiz = Boolean(args.quizId || (Array.isArray(args.questions) && args.questions.length > 0));
       const text = q
         ? `Antigravity Quiz Studio opened on "${q.title}" (${q.questions.length} questions). Library size: ${snapshot.library.length}.`
         : 'Antigravity Quiz Studio opened (empty library — ready to create or import a quiz).';
@@ -202,6 +204,7 @@ export function createQuizMcpServer({
         structuredContent: {
           surfaceHint: 'tab',
           initialView,
+          pinnedQuizId: hasExplicitQuiz && q ? q.id : null,
           ...snapshot
         }
       };
@@ -262,12 +265,14 @@ export function createQuizMcpServer({
       title: 'Bootstrap Quiz UI',
       description: 'Fetch active quiz, current attempt, library, and stats for the Quiz Studio UI.',
       inputSchema: {
-        quizId: z.string().optional()
+        quizId: z.string().optional(),
+        title: z.string().optional(),
+        strict: z.boolean().optional()
       },
       _meta: APP_ONLY_META
     },
-    async ({ quizId } = {}) => {
-      const snapshot = store.getSnapshot({ quizId });
+    async ({ quizId, title, strict } = {}) => {
+      const snapshot = store.getSnapshot({ quizId, title, strict });
       return {
         content: [{ type: 'text', text: 'OK' }],
         structuredContent: snapshot
@@ -306,12 +311,13 @@ export function createQuizMcpServer({
       description: 'Persist user answers, flags, hints, and completion state eagerly from the UI.',
       inputSchema: {
         quizId: z.string(),
-        attempt: z.record(z.string(), z.any())
+        attempt: z.record(z.string(), z.any()),
+        preserveActive: z.boolean().optional()
       },
       _meta: APP_ONLY_META
     },
-    async ({ quizId, attempt }) => {
-      const snapshot = store.saveAttempt(quizId, attempt);
+    async ({ quizId, attempt, preserveActive } = {}) => {
+      const snapshot = store.saveAttempt(quizId, attempt, { updateActive: !preserveActive });
       return {
         content: [{ type: 'text', text: 'OK' }],
         structuredContent: snapshot
